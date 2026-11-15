@@ -1,10 +1,13 @@
 pub mod calculator;
+pub mod mcp;
 pub mod web_search;
 
+use crate::tools::{
+    calculator::CalculatorTool, mcp::McpTool, mcp::client::McpClient, web_search::WebSearchTool,
+};
 use async_openai::types::chat::{ChatCompletionTool, ChatCompletionTools, FunctionObjectArgs};
 use serde_json::Value;
-use std::collections::HashMap;
-use crate::tools::{calculator::CalculatorTool, web_search::WebSearchTool};
+use std::{collections::HashMap, sync::Arc};
 
 #[async_trait::async_trait]
 pub trait Tool: Send + Sync {
@@ -34,11 +37,16 @@ pub trait Tool: Send + Sync {
 
 pub type ToolBox = HashMap<String, Box<dyn Tool>>;
 
-pub fn build_toolbox() -> ToolBox {
-    let tools: Vec<Box<dyn Tool>> = vec![Box::new(CalculatorTool), Box::new(WebSearchTool)];
+pub async fn build_toolbox() -> anyhow::Result<ToolBox> {
+    let mut tools: Vec<Box<dyn Tool>> = vec![Box::new(CalculatorTool), Box::new(WebSearchTool)];
 
-    tools
+    let mcp_client = Arc::new(McpClient::connect().await?);
+    for tool in mcp_client.list_tools().await? {
+        tools.push(Box::new(McpTool::new(mcp_client.clone(), tool)));
+    }
+
+    Ok(tools
         .into_iter()
         .map(|t| (t.name().to_string(), t))
-        .collect()
+        .collect())
 }

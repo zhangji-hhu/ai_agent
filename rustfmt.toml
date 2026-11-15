@@ -1,0 +1,3 @@
+reorder_imports = true        # 自动排序 use（stable 可用）
+imports_granularity = "Crate" # 按 crate 合并导入（需 nightly）
+group_imports = "StdExternalCrate"  # std/外部crate/本地 分组（需 nightly）
