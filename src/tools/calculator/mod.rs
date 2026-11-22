@@ -1,6 +1,7 @@
 pub mod definition;
 pub mod execute;
 
+use crate::agent::ExecutionContext;
 use crate::tools::Tool;
 use execute::{CalculatorArgs, calculator};
 use schemars::schema_for;
@@ -23,7 +24,11 @@ impl Tool for CalculatorTool {
             .expect("Failed to serialize CalculatorArgs schema")
     }
 
-    async fn execute(&self, args_json: &str) -> anyhow::Result<String> {
+    async fn execute(
+        &self,
+        _context: &ExecutionContext,
+        args_json: &str,
+    ) -> anyhow::Result<String> {
         let args: CalculatorArgs = serde_json::from_str(args_json)?;
         let result = calculator(&args.operator, args.first_number, args.second_number);
         match result {

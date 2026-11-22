@@ -15,22 +15,32 @@ path = "examples/tool_call.rs"
 name = "agent_loop"
 path = "examples/agent_loop.rs"
 
+[[example]]
+name = "react_agent"
+path = "examples/react_agent.rs"
+
+[[example]]
+name = "search_web"
+path = "examples/search_web.rs"
+
 
 
 [dependencies]
-anyhow = "1.0.102"
-async-openai = { version = "0.43.0", features = ["chat-completion"] }
+anyhow = "1.0.104"
+async-openai = { version = "0.43.0", features = ["chat-completion", "embedding"] }
 async-stream = "0.3.6"
-async-trait = "0.1.91"
+async-trait = "0.1.92"
 backon = "1.6.0"
 chrono = "0.4.45"
 dotenvy = "0.15.7"
-futures = "0.3.32"
-reqwest = { version = "0.13.4", features = ["json"] }
-rmcp = { version = "2.2.0", features = ["client", "server", "macros", "transport-child-process", "transport-io"] }
-schemars = "1.2.1"
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.150"
-tokio = { version = "1.52.3", features = ["full"] }
+futures = "0.3.34"
+reqwest = { version = "0.13.5", features = ["json"] }
+rmcp = { version = "3.10.0", features = ["client", "server", "macros", "transport-child-process", "transport-io"] }
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
+uuid = { version = "1.29.3", features = ["v4"] }
+tiktoken-rs = "0.12.0"

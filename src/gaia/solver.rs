@@ -1,20 +1,22 @@
-use  crate::gaia::model::{GaiaOutput};
+use crate::agent::Agent;
+use crate::gaia::model::GaiaOutput;
+use crate::tools::ToolBox;
 use anyhow::Ok;
 use async_openai::types::chat::{
     ChatCompletionRequestSystemMessageArgs, ChatCompletionRequestUserMessageArgs,
     CreateChatCompletionRequestArgs, FinishReason, ResponseFormat, ResponseFormatJsonSchema,
 };
 use backon::{ExponentialBuilder, Retryable};
+use std::sync::Arc;
 
 pub async fn solve_problem_with_retry(
     model: &str,
     system: &str,
     prompt: &str,
 ) -> anyhow::Result<GaiaOutput> {
-    let op = || async { 
-        solve_problem(model, system, prompt).await 
-    };
-    op.retry(ExponentialBuilder::default().with_max_times(3)).await
+    let op = || async { solve_problem(model, system, prompt).await };
+    op.retry(ExponentialBuilder::default().with_max_times(3))
+        .await
 }
 
 async fn solve_problem(model: &str, system: &str, prompt: &str) -> anyhow::Result<GaiaOutput> {
@@ -71,4 +73,15 @@ async fn solve_problem(model: &str, system: &str, prompt: &str) -> anyhow::Resul
     let output: GaiaOutput = serde_json::from_str(&content)?;
 
     Ok(output)
+}
+
+pub async fn solve_promblem_with_tools(
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    toolbox: Arc<ToolBox>,
+) -> anyhow::Result<GaiaOutput> {
+    let agent = Agent::new(model, Some(system_prompt), toolbox);
+    let result = agent.run_structed::<GaiaOutput>(user_prompt).await?;
+    Ok(result.output)
 }

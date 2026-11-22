@@ -1,14 +1,24 @@
-use std::sync::LazyLock;
-
 use crate::gaia::{
     model::{GaiaEvalResult, GaiaOutput, GaiaRow},
-    solver::solve_problem_with_retry,
+    solver::{solve_problem_with_retry, solve_promblem_with_tools},
 };
+use crate::tools::ToolBox;
+use std::sync::Arc;
+use std::sync::LazyLock;
 
-pub static GAIA_PROMPT: LazyLock<String> = LazyLock::new(|| {
+pub const GAIA_PROMPT: &str = r#"You are a general AI assistant. I will ask you a question.
+First, determine if you can solve this problem with your current capabilities and set "is_solvable" accordingly.
+If you can solve it, set "is_solvable" to true and provide your answer in "final_answer".
+If you cannot solve it, set "is_solvable" to false and explain why in "unsolvable_reason".
+Your final answer should be a number OR as few words as possible OR a comma-separated list of numbers and/or strings.
+If you are asked for a number, don't use a comma to write your number neither use units such as $ or percent sign unless specified otherwise.
+If you are asked for a string, don't use articles, neither abbreviations (e.g., for cities), and write the digits in plain text unless specified otherwise.
+If you are asked for a comma-separated list, apply the above rules depending on whether the element is a number or a string."#;
+
+pub static GAIA_PROMPT_WITH_STRUCTED: LazyLock<String> = LazyLock::new(|| {
     let schema = schemars::schema_for!(GaiaOutput);
-    let schema_str = serde_json::to_string_pretty(&schema)
-        .expect("GaiaOutput schema should serialize to JSON");
+    let schema_str =
+        serde_json::to_string_pretty(&schema).expect("GaiaOutput schema should serialize to JSON");
 
     format!(
         r#"You are a general AI assistant. I will ask you a question.
@@ -38,8 +48,11 @@ fn is_correct(prediction: &str, answer: &str) -> bool {
     }
 }
 
-pub async fn evaluate_gaia_single(problem: GaiaRow, model: &str) -> GaiaEvalResult {
-    let result = solve_problem_with_retry(model, GAIA_PROMPT.as_str(), &problem.question).await;
+fn to_eval_result(
+    problem: GaiaRow,
+    model: &str,
+    result: anyhow::Result<GaiaOutput>,
+) -> GaiaEvalResult {
     match result {
         Ok(output) => GaiaEvalResult {
             task_id: problem.task_id,
@@ -62,4 +75,23 @@ pub async fn evaluate_gaia_single(problem: GaiaRow, model: &str) -> GaiaEvalResu
             error: Some(err.to_string()),
         },
     }
+}
+
+pub async fn evaluate_gaia_single(problem: GaiaRow, model: &str) -> GaiaEvalResult {
+    let result = solve_problem_with_retry(
+        model,
+        &GAIA_PROMPT_WITH_STRUCTED.as_str(),
+        &problem.question,
+    )
+    .await;
+    to_eval_result(problem, model, result)
+}
+
+pub async fn evaluate_gaia_single_with_tools(
+    problem: GaiaRow,
+    model: &str,
+    toolbox: Arc<ToolBox>,
+) -> GaiaEvalResult {
+    let result = solve_promblem_with_tools(model, GAIA_PROMPT, &problem.question, toolbox).await;
+    to_eval_result(problem, model, result)
 }

@@ -1,8 +1,9 @@
 pub mod definition;
 pub mod execute;
 
+use crate::agent::ExecutionContext;
 use crate::tools::Tool;
-use execute::{search_web, WebSearchArgs};
+use execute::{WebSearchArgs, search_web};
 use schemars::schema_for;
 use serde_json::Value;
 
@@ -23,7 +24,11 @@ impl Tool for WebSearchTool {
             .expect("Failed to serialize WebSearchArgs schema")
     }
 
-    async fn execute(&self, args_json: &str) -> anyhow::Result<String> {
+    async fn execute(
+        &self,
+        _context: &ExecutionContext,
+        args_json: &str,
+    ) -> anyhow::Result<String> {
         let args: WebSearchArgs = serde_json::from_str(args_json)?;
         match search_web(args).await {
             Ok(output) => Ok(serde_json::to_string(&output)?),

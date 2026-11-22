@@ -2,6 +2,7 @@ pub mod calculator;
 pub mod mcp;
 pub mod web_search;
 
+use crate::agent::ExecutionContext;
 use crate::tools::{
     calculator::CalculatorTool, mcp::McpTool, mcp::client::McpClient, web_search::WebSearchTool,
 };
@@ -17,7 +18,7 @@ pub trait Tool: Send + Sync {
 
     fn parameters(&self) -> Value;
 
-    async fn execute(&self, args_json: &str) -> anyhow::Result<String>;
+    async fn execute(&self, context: &ExecutionContext, args_json: &str) -> anyhow::Result<String>;
 
     fn definition(&self) -> anyhow::Result<ChatCompletionTools> {
         let function = FunctionObjectArgs::default()
