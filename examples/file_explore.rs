@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ai_agent::{
     agent::Agent,
-    // callback::{approval::ApprovalCallback, search_compressor::SearchCompressorCallback},
+    callback::{approval::ApprovalCallback, search_compressor::SearchCompressorCallback},
     constant::DEEPSEEK_V4_PRO,
     tools::build_file_explorer_toolbox,
 };
@@ -25,17 +25,18 @@ async fn main() -> anyhow::Result<()> {
 靠文件名判断哪些文件可能相关，用 read_file 或 read_image 逐一确认，
 最后再给出结论。不要跳过探索步骤直接猜答案。"#;
 
-    let agent = Agent::new(DEEPSEEK_V4_PRO, Some(instructions), toolbox).with_max_steps(20);
-    // 高危操作先过人工审批 —— delete_file 在名单里，其他文件工具都不需要审批
-    // .with_before_tool_callback(Arc::new(ApprovalCallback::new(["delete_file"])))
-    // web_search 结果太长时自动向量压缩，不用每次手动处理
-    // .with_after_tool_callback(Arc::new(SearchCompressorCallback));
+    let agent = Agent::new(DEEPSEEK_V4_PRO, Some(instructions), toolbox)
+        .with_max_steps(20)
+        // 高危操作先过人工审批 —— delete_file 在名单里，其他文件工具都不需要审批
+        .with_before_tool_callback(Arc::new(ApprovalCallback::new(["delete_file"])))
+        // web_search 结果太长时自动向量压缩，不用每次手动处理
+        .with_after_tool_callback(Arc::new(SearchCompressorCallback));
 
     let result = agent
         .run(
             r#"读一下这个压缩包里的候选人信息和职位要求，判断出最合适的候选人。
 确认完之后，把 job_description.txt 删掉，因为信息已经用完了，不需要再占地方。
-压缩包路径：/Users/dave/Desktop/example/candidates.zip"#,
+压缩包路径：/Users/zj/rust/ai_agent/测试压缩包.zip"#,
         )
         .await?;
 

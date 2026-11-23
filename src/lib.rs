@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod callback;
 pub mod constant;
 pub mod gaia;
 pub mod knowledge;
