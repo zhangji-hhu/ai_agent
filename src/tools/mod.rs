@@ -1,10 +1,17 @@
 pub mod calculator;
+pub mod file_delete;
+pub mod file_list;
+pub mod file_read;
+pub mod file_unzip;
 pub mod mcp;
+pub mod read_image;
 pub mod web_search;
 
 use crate::agent::ExecutionContext;
 use crate::tools::{
-    calculator::CalculatorTool, mcp::McpTool, mcp::client::McpClient, web_search::WebSearchTool,
+    calculator::CalculatorTool, file_delete::DeleteFileTool, file_list::ListFileTool,
+    file_read::ReadFileTool, file_unzip::UnzipFileTool, mcp::McpTool, mcp::client::McpClient,
+    read_image::ReadImageTool, web_search::WebSearchTool,
 };
 use async_openai::types::chat::{ChatCompletionTool, ChatCompletionTools, FunctionObjectArgs};
 use serde_json::Value;
@@ -46,8 +53,23 @@ pub async fn build_toolbox() -> anyhow::Result<ToolBox> {
         tools.push(Box::new(McpTool::new(mcp_client.clone(), tool)));
     }
 
-    Ok(tools
+    Ok(into_toolbox(tools))
+}
+
+pub fn build_file_explorer_toolbox(vision_model: impl Into<String>) -> ToolBox {
+    let tools: Vec<Box<dyn Tool>> = vec![
+        Box::new(UnzipFileTool),
+        Box::new(ListFileTool),
+        Box::new(ReadFileTool),
+        Box::new(ReadImageTool::new(vision_model)),
+        Box::new(DeleteFileTool),
+    ];
+    into_toolbox(tools)
+}
+
+fn into_toolbox(tools: Vec<Box<dyn Tool>>) -> ToolBox {
+    tools
         .into_iter()
         .map(|t| (t.name().to_string(), t))
-        .collect())
+        .collect()
 }
