@@ -3,6 +3,7 @@ use super::{
     callback::{AfterToolCallback, BeforeToolCallback},
     context::ExecutionContext,
     event::{ContentItem, Event, ToolResultStatus},
+    llm_request::{BeforeLlmCallback, LlmRequest},
 };
 use crate::tools::ToolBox;
 use async_openai::types::chat::{
@@ -41,6 +42,7 @@ pub struct Agent {
     max_steps: u32,
     before_tool_callbacks: Vec<Arc<dyn BeforeToolCallback>>,
     after_tool_callbacks: Vec<Arc<dyn AfterToolCallback>>,
+    before_llm_callbacks: Vec<Arc<dyn BeforeLlmCallback>>,
 }
 
 impl Agent {
@@ -56,6 +58,7 @@ impl Agent {
             max_steps: 10,
             before_tool_callbacks: Vec::new(),
             after_tool_callbacks: Vec::new(),
+            before_llm_callbacks: Vec::new(),
         }
     }
 
@@ -72,6 +75,11 @@ impl Agent {
 
     pub fn with_after_tool_callback(mut self, callback: Arc<dyn AfterToolCallback>) -> Self {
         self.after_tool_callbacks.push(callback);
+        self
+    }
+
+    pub fn with_before_llm_callback(mut self, callback: Arc<dyn BeforeLlmCallback>) -> Self {
+        self.before_llm_callbacks.push(callback);
         self
     }
 
@@ -109,7 +117,8 @@ impl Agent {
                 );
             }
 
-            let messages = self.build_messages(&context)?;
+            let llm_request = self.prepare_llm_request(&mut context).await;
+            let messages = self.build_messages(&llm_request)?;
 
             let request = CreateChatCompletionRequestArgs::default()
                 .model(self.model.clone())
@@ -200,7 +209,8 @@ impl Agent {
                 );
             }
 
-            let messages = self.build_messages(&context)?;
+            let llm_request = self.prepare_llm_request(&mut context).await;
+            let messages = self.build_messages(&llm_request)?;
 
             let request = CreateChatCompletionRequestArgs::default()
                 .model(self.model.clone())
@@ -382,11 +392,28 @@ impl Agent {
         ));
     }
 
+    async fn prepare_llm_request(&self, context: &mut ExecutionContext) -> LlmRequest {
+        let mut request = LlmRequest {
+            instructions: Vec::new(),
+            contents: context
+                .events
+                .iter()
+                .flat_map(|ev| ev.content.iter().cloned())
+                .collect(),
+        };
+
+        for cb in &self.before_llm_callbacks {
+            cb.call(context, &mut request).await;
+        }
+
+        request
+    }
+
     /// 把 ExecutionContext 里的完整历史，翻译成这一轮要发给模型的消息列表。
     /// 以后要做上下文裁剪/摘要，只需要改这一个函数，不用动别的地方。
     fn build_messages(
         &self,
-        context: &ExecutionContext,
+        request: &LlmRequest,
     ) -> anyhow::Result<Vec<ChatCompletionRequestMessage>> {
         let mut messages = Vec::new();
 
@@ -399,67 +426,72 @@ impl Agent {
             );
         }
 
-        for event in &context.events {
-            for item in &event.content {
-                match item {
-                    ContentItem::Message { role, content } => {
-                        let message: ChatCompletionRequestMessage = if role == "user" {
-                            ChatCompletionRequestUserMessageArgs::default()
-                                .content(content.clone())
-                                .build()?
-                                .into()
-                        } else {
-                            ChatCompletionRequestAssistantMessageArgs::default()
-                                .content(content.clone())
-                                .build()?
-                                .into()
-                        };
-                        messages.push(message);
-                    }
-                    ContentItem::ToolCall {
-                        tool_call_id,
-                        name,
-                        arguments,
-                    } => {
-                        let tool_call = ChatCompletionMessageToolCalls::Function(
-                            ChatCompletionMessageToolCall {
-                                id: tool_call_id.clone(),
-                                function: FunctionCall {
-                                    name: name.clone(),
-                                    arguments: arguments.to_string(),
-                                },
-                            },
-                        );
+        for extra_instruction in &request.instructions {
+            messages.push(
+                ChatCompletionRequestSystemMessageArgs::default()
+                    .content(extra_instruction.as_str())
+                    .build()?
+                    .into(),
+            );
+        }
 
-                        // 同一轮里模型可能一次请求多个工具调用，
-                        // 这些 ToolCall 要合并进同一条 assistant 消息里，
-                        // 否则 API 会认为这是好几条不同的助手消息。
-                        if let Some(ChatCompletionRequestMessage::Assistant(last)) =
-                            messages.last_mut()
-                        {
-                            last.tool_calls.get_or_insert_with(Vec::new).push(tool_call);
-                        } else {
-                            messages.push(
-                                ChatCompletionRequestAssistantMessageArgs::default()
-                                    .tool_calls(vec![tool_call])
-                                    .build()?
-                                    .into(),
-                            );
-                        }
-                    }
-                    ContentItem::ToolResult {
-                        tool_call_id,
-                        content,
-                        ..
-                    } => {
+        for item in &request.contents {
+            match item {
+                ContentItem::Message { role, content } => {
+                    let message: ChatCompletionRequestMessage = if role == "user" {
+                        ChatCompletionRequestUserMessageArgs::default()
+                            .content(content.clone())
+                            .build()?
+                            .into()
+                    } else {
+                        ChatCompletionRequestAssistantMessageArgs::default()
+                            .content(content.clone())
+                            .build()?
+                            .into()
+                    };
+                    messages.push(message);
+                }
+                ContentItem::ToolCall {
+                    tool_call_id,
+                    name,
+                    arguments,
+                } => {
+                    let tool_call =
+                        ChatCompletionMessageToolCalls::Function(ChatCompletionMessageToolCall {
+                            id: tool_call_id.clone(),
+                            function: FunctionCall {
+                                name: name.clone(),
+                                arguments: arguments.to_string(),
+                            },
+                        });
+
+                    // 同一轮里模型可能一次请求多个工具调用，
+                    // 这些 ToolCall 要合并进同一条 assistant 消息里，
+                    // 否则 API 会认为这是好几条不同的助手消息。
+                    if let Some(ChatCompletionRequestMessage::Assistant(last)) = messages.last_mut()
+                    {
+                        last.tool_calls.get_or_insert_with(Vec::new).push(tool_call);
+                    } else {
                         messages.push(
-                            ChatCompletionRequestToolMessageArgs::default()
-                                .tool_call_id(tool_call_id.clone())
-                                .content(content.clone())
+                            ChatCompletionRequestAssistantMessageArgs::default()
+                                .tool_calls(vec![tool_call])
                                 .build()?
                                 .into(),
                         );
                     }
+                }
+                ContentItem::ToolResult {
+                    tool_call_id,
+                    content,
+                    ..
+                } => {
+                    messages.push(
+                        ChatCompletionRequestToolMessageArgs::default()
+                            .tool_call_id(tool_call_id.clone())
+                            .content(content.clone())
+                            .build()?
+                            .into(),
+                    );
                 }
             }
         }

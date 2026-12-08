@@ -22,9 +22,18 @@ path = "examples/react_agent.rs"
 [[example]]
 name = "search_web"
 path = "examples/search_web.rs"
+
 [[example]]
 name = "file_explore"
 path = "examples/file_explore.rs"
+
+[[example]]
+name = "search_compression"
+path = "examples/search_compression.rs"
+
+[[example]]
+name = "context_optimize"
+path = "examples/context_optimize.rs"
 
 
 

@@ -1,9 +1,7 @@
-use async_openai::types::chat::{
-    ChatCompletionRequestMessage, CreateChatCompletionRequestArgs
-};
+use async_openai::types::chat::{ChatCompletionRequestMessage, CreateChatCompletionRequestArgs};
+use async_stream::stream;
 use backon::{ExponentialBuilder, Retryable};
 use futures::{Stream, StreamExt};
-use async_stream::stream;
 
 pub fn chat_complete_stream(
     model: &str,
@@ -46,12 +44,12 @@ pub fn chat_complete_stream(
 pub async fn chat_stream_with_retry(
     model: &str,
     system_prompt: Option<&str>,
-    user_prompt: &str
+    user_prompt: &str,
 ) -> anyhow::Result<String> {
     let op = || async {
         let mut output = String::new();
-        let mut s = chat_complete_stream(model, system_prompt, user_prompt);
-        
+        let s = chat_complete_stream(model, system_prompt, user_prompt);
+
         futures::pin_mut!(s);
         while let Some(result) = s.next().await {
             match result {
@@ -62,11 +60,11 @@ pub async fn chat_stream_with_retry(
                 Err(e) => {
                     tracing::error!("Error: {e}");
                     return Err(anyhow::anyhow!("Error in streaming response: {}", e));
-                }   
+                }
             }
-            
-        } 
+        }
         Ok(output)
     };
-    op.retry(ExponentialBuilder::default().with_max_times(3)).await
+    op.retry(ExponentialBuilder::default().with_max_times(3))
+        .await
 }
