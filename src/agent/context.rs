@@ -1,9 +1,6 @@
-use std::collections::HashMap;
-
-use serde_json::Value;
-use uuid::Uuid;
-
 use super::event::Event;
+use crate::session::model::{Session, State};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, Copy)]
 pub struct TokenUsage {
@@ -26,38 +23,38 @@ impl TokenUsage {
 /// 不用再拼一堆零散参数。
 pub struct ExecutionContext {
     pub execution_id: String,
-    pub events: Vec<Event>,
     pub current_step: u32,
-    pub state: HashMap<String, Value>,
     pub final_result: Option<String>,
     pub token_usage: TokenUsage,
+    pub session: Session,
 }
 
 impl ExecutionContext {
-    pub fn new() -> Self {
+    pub fn new(session: Session) -> Self {
         Self {
             execution_id: Uuid::new_v4().to_string(),
-            events: Vec::new(),
             current_step: 0,
-            state: HashMap::new(),
             final_result: None,
             token_usage: TokenUsage::default(),
+            session,
         }
     }
 
     /// 把一条 Event 追加进执行历史。
     pub fn add_event(&mut self, event: Event) {
-        self.events.push(event);
+        self.session.events.push(event);
+    }
+
+    pub fn events(&self) -> Vec<Event> {
+        self.session.events.clone()
+    }
+
+    pub fn state_mut(&mut self) -> &mut State {
+        &mut self.session.state
     }
 
     /// 往下推进一步，对应完成一轮 think-act 循环。
     pub fn increment_step(&mut self) {
         self.current_step += 1;
-    }
-}
-
-impl Default for ExecutionContext {
-    fn default() -> Self {
-        Self::new()
     }
 }

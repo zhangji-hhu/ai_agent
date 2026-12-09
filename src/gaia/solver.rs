@@ -8,6 +8,7 @@ use async_openai::types::chat::{
 };
 use backon::{ExponentialBuilder, Retryable};
 use std::sync::Arc;
+use uuid::Uuid;
 
 pub async fn solve_problem_with_retry(
     model: &str,
@@ -82,6 +83,8 @@ pub async fn solve_promblem_with_tools(
     toolbox: Arc<ToolBox>,
 ) -> anyhow::Result<GaiaOutput> {
     let agent = Agent::new(model, Some(system_prompt), toolbox);
-    let result = agent.run_structed::<GaiaOutput>(user_prompt).await?;
+    let result = agent
+        .run_structed::<GaiaOutput>(user_prompt, &Uuid::new_v4().to_string())
+        .await?;
     Ok(result.output)
 }

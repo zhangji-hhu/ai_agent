@@ -2,18 +2,11 @@
 name = "ai_agent"
 version = "0.1.0"
 edition = "2024"
+default-run = "ai_agent" 
 
 [[example]]
 name = "stream"
-path = "examples/stream.rs"
-
-[[example]]
-name = "tool_call"
-path = "examples/tool_call.rs"
-
-[[example]]
-name = "agent_loop"
-path = "examples/agent_loop.rs"
+path = "examples/stream.rs" 
 
 [[example]]
 name = "react_agent"
@@ -35,8 +28,9 @@ path = "examples/search_compression.rs"
 name = "context_optimize"
 path = "examples/context_optimize.rs"
 
-
-
+[[example]]
+name = "multi_turn"
+path = "examples/multi_turn.rs"
 
 [dependencies]
 anyhow = "1.0.104"

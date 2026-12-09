@@ -1,4 +1,5 @@
 pub mod callback;
+pub mod confirmation;
 pub mod context;
 pub mod event;
 pub mod llm_request;

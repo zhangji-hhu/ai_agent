@@ -6,6 +6,7 @@ use ai_agent::{
     constant::DEEPSEEK_V4_PRO,
     tools::{ToolBox, build_toolbox},
 };
+use uuid::Uuid;
 
 const SYSTEM_PROMPT: &str = "你是一个善用网页搜索的研究助手。请每次只调用一次 web_search，\
 拿到结果、看完之后再决定下一步搜什么，不要一次性并行发起多个搜索。\
@@ -23,9 +24,11 @@ async fn run_demo(
         .with_max_steps(8)
         .with_before_llm_callback(callback);
 
-    let result = agent.run(QUERY).await?;
+    let result = agent
+        .run(Some(QUERY), &Uuid::new_v4().to_string(), None)
+        .await?;
 
-    println!("\n最终回答: {}", result.output);
+    println!("\n最终回答: {}", result.output.unwrap());
     println!(
         "累计消耗 tokens: {}",
         result.context.token_usage.total_tokens

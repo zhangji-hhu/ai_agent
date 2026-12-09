@@ -3,6 +3,7 @@ use ai_agent::{
     tools::build_toolbox,
 };
 use std::sync::Arc;
+use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -21,8 +22,14 @@ async fn main() -> anyhow::Result<()> {
     .with_max_steps(5)
     .with_after_tool_callback(Arc::new(SearchCompressorCallback));
 
-    let result = agent.run("2026世界人工智能大会 WAIC 有什么亮点？").await?;
-    println!("\n最终回答: {}", result.output);
+    let result = agent
+        .run(
+            Some("2026世界人工智能大会 WAIC 有什么亮点？"),
+            &Uuid::new_v4().to_string(),
+            None,
+        )
+        .await?;
+    println!("\n最终回答: {}", result.output.unwrap());
 
     Ok(())
 }

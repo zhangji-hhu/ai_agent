@@ -6,7 +6,7 @@ use async_openai::types::chat::{
 use serde_json::Value;
 
 use crate::{
-    agent::{ContentItem, ExecutionContext, llm_request::LlmRequest},
+    agent::{ContentItem, ExecutionContext, event::ToolCall, llm_request::LlmRequest},
     callback::context_optimizer::find_safe_start,
 };
 
@@ -39,7 +39,7 @@ impl Summarization {
         };
 
         let last_summary_idx = context
-            .state
+            .state_mut()
             .get("last_summary_idx")
             .and_then(Value::as_u64)
             .map(|v| v as usize)
@@ -57,7 +57,7 @@ impl Summarization {
         let new_summary_chunk = self.generate_summary(&history_text).await?;
 
         let existing_summary = context
-            .state
+            .state_mut()
             .get("context_summary")
             .and_then(Value::as_str)
             .map(str::to_string);
@@ -68,12 +68,12 @@ impl Summarization {
         request.append_instructions(format!("[Summary of earlier progress]\n{full_summary}"));
 
         request.contents.drain((user_idx + 1)..summary_end);
-        context.state.insert(
+        context.state_mut().insert(
             "last_summary_idx".to_string(),
             Value::from((summary_end - 1) as u64),
         );
         context
-            .state
+            .state_mut()
             .insert("context_summary".to_string(), Value::String(full_summary));
 
         Ok(())
@@ -114,9 +114,9 @@ fn format_history(items: &[ContentItem]) -> String {
                 let preview: String = content.chars().take(500).collect();
                 format!("[{role}]: {preview}")
             }
-            ContentItem::ToolCall {
+            ContentItem::ToolCall(ToolCall {
                 name, arguments, ..
-            } => {
+            }) => {
                 format!("[tool call]: {name}({arguments})")
             }
             ContentItem::ToolResult { name, content, .. } => {
