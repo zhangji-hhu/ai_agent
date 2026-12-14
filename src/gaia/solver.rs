@@ -1,7 +1,6 @@
 use crate::agent::Agent;
 use crate::gaia::model::GaiaOutput;
 use crate::tools::ToolBox;
-use anyhow::Ok;
 use async_openai::types::chat::{
     ChatCompletionRequestSystemMessageArgs, ChatCompletionRequestUserMessageArgs,
     CreateChatCompletionRequestArgs, FinishReason, ResponseFormat, ResponseFormatJsonSchema,
@@ -76,15 +75,15 @@ async fn solve_problem(model: &str, system: &str, prompt: &str) -> anyhow::Resul
     Ok(output)
 }
 
-pub async fn solve_promblem_with_tools(
+pub async fn solve_problem_with_tools(
     model: &str,
     system_prompt: &str,
     user_prompt: &str,
     toolbox: Arc<ToolBox>,
 ) -> anyhow::Result<GaiaOutput> {
-    let agent = Agent::new(model, Some(system_prompt), toolbox);
+    let agent = Agent::new(model, Some(system_prompt), toolbox).with_max_steps(15);
     let result = agent
-        .run_structed::<GaiaOutput>(user_prompt, &Uuid::new_v4().to_string())
+        .run_structured::<GaiaOutput>(user_prompt, &Uuid::new_v4().to_string())
         .await?;
     Ok(result.output)
 }

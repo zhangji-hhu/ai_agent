@@ -18,13 +18,25 @@ pub type State = HashMap<String, Value>;
 
 impl Session {
     pub fn new(session_id: String, user_id: Option<String>) -> Self {
+        let now = Utc::now();
         Session {
             session_id,
             user_id,
             events: Vec::new(),
             state: HashMap::new(),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: now,
+            updated_at: now,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_session_uses_one_creation_timestamp() {
+        let session = Session::new("session-1".to_string(), None);
+        assert_eq!(session.created_at, session.updated_at);
     }
 }

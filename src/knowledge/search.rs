@@ -1,9 +1,7 @@
 use std::{cmp::Ordering, collections::BinaryHeap};
 
-use anyhow::Ok;
-
 use crate::{
-    constant::QIANAWEN_EMBEDDING,
+    constant::QIANWEN_EMBEDDING,
     knowledge::embed::{embed_text, embed_texts},
 };
 
@@ -57,8 +55,8 @@ pub async fn vector_search(
         return Ok(Vec::new());
     }
 
-    let query_embedding = embed_text(query, QIANAWEN_EMBEDDING).await?;
-    let chunk_embeddings = embed_texts(chunks, QIANAWEN_EMBEDDING).await?;
+    let query_embedding = embed_text(query, QIANWEN_EMBEDDING).await?;
+    let chunk_embeddings = embed_texts(chunks, QIANWEN_EMBEDDING).await?;
 
     let mut heap: BinaryHeap<ScoredIndex> = BinaryHeap::with_capacity(top_k + 1);
     for (index, embedding) in chunk_embeddings.iter().enumerate() {

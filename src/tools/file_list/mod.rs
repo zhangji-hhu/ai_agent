@@ -38,8 +38,8 @@ impl Tool for ListFileTool {
 
     async fn execute(
         &self,
-        _context: &ExecutionContext,
         args_json: &str,
+        _context: &ExecutionContext,
     ) -> anyhow::Result<String> {
         let args: ListFilesArgs = serde_json::from_str(args_json)?;
         match list(&args.path) {

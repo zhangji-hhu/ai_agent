@@ -10,8 +10,8 @@ pub struct TokenUsage {
 }
 
 impl TokenUsage {
-    pub fn add(&mut self, processed_tokens: u32, completion_tokens: u32, total_tokens: u32) {
-        self.prompt_tokens += processed_tokens;
+    pub fn add(&mut self, prompt_tokens: u32, completion_tokens: u32, total_tokens: u32) {
+        self.prompt_tokens += prompt_tokens;
         self.completion_tokens += completion_tokens;
         self.total_tokens += total_tokens;
     }
@@ -25,7 +25,7 @@ pub struct ExecutionContext {
     pub execution_id: String,
     pub current_step: u32,
     pub final_result: Option<String>,
-    pub token_usage: TokenUsage,
+    pub usage: TokenUsage,
     pub session: Session,
 }
 
@@ -35,7 +35,7 @@ impl ExecutionContext {
             execution_id: Uuid::new_v4().to_string(),
             current_step: 0,
             final_result: None,
-            token_usage: TokenUsage::default(),
+            usage: TokenUsage::default(),
             session,
         }
     }
@@ -45,8 +45,10 @@ impl ExecutionContext {
         self.session.events.push(event);
     }
 
-    pub fn events(&self) -> Vec<Event> {
-        self.session.events.clone()
+    /// 以切片形式借用执行历史，避免在 prepare_llm_request、轨迹打印等
+    /// 高频路径上反复深拷贝整个事件列表。
+    pub fn events(&self) -> &[Event] {
+        &self.session.events
     }
 
     pub fn state_mut(&mut self) -> &mut State {

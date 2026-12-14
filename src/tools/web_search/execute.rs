@@ -1,4 +1,4 @@
-use anyhow::{Context, Ok};
+use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -80,8 +80,6 @@ pub async fn search_web(args: WebSearchArgs) -> anyhow::Result<WebSearchOutput> 
         .send()
         .await
         .context("request to Tavily failed")?;
-
-    tracing::info!("Tavili response: {resp:#?}");
 
     if !resp.status().is_success() {
         anyhow::bail!("Tavily returned status {}", resp.status());

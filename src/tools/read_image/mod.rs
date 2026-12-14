@@ -44,8 +44,8 @@ impl Tool for ReadImageTool {
 
     async fn execute(
         &self,
-        _context: &ExecutionContext,
         args_json: &str,
+        _context: &ExecutionContext,
     ) -> anyhow::Result<String> {
         let args: ReadImageArgs = serde_json::from_str(args_json)?;
         match analyze_image(&args.file_path, &args.query, &self.model).await {

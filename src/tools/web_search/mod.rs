@@ -1,4 +1,3 @@
-pub mod definition;
 pub mod execute;
 
 use crate::agent::ExecutionContext;
@@ -26,8 +25,8 @@ impl Tool for WebSearchTool {
 
     async fn execute(
         &self,
-        _context: &ExecutionContext,
         args_json: &str,
+        _context: &ExecutionContext,
     ) -> anyhow::Result<String> {
         let args: WebSearchArgs = serde_json::from_str(args_json)?;
         match search_web(args).await {

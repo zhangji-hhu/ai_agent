@@ -124,3 +124,40 @@ fn find_safe_start(contents: &[ContentItem], mut start: usize) -> usize {
 
     start
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn call(id: &str) -> ContentItem {
+        ContentItem::ToolCall(ToolCall {
+            tool_call_id: id.to_string(),
+            name: "read_file".to_string(),
+            arguments: json!({"file_path": "notes.txt"}),
+        })
+    }
+
+    fn result(id: &str) -> ContentItem {
+        ContentItem::ToolResult {
+            tool_call_id: id.to_string(),
+            name: "read_file".to_string(),
+            status: crate::agent::ToolResultStatus::Success,
+            content: "contents".to_string(),
+        }
+    }
+
+    #[test]
+    fn safe_start_keeps_matching_tool_call_for_retained_result() {
+        let contents = vec![call("a"), result("a"), call("b"), result("b")];
+
+        assert_eq!(find_safe_start(&contents, 3), 2);
+    }
+
+    #[test]
+    fn safe_start_does_not_move_when_window_is_already_valid() {
+        let contents = vec![call("a"), result("a"), call("b"), result("b")];
+
+        assert_eq!(find_safe_start(&contents, 2), 2);
+    }
+}

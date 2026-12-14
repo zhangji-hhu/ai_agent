@@ -54,7 +54,6 @@ pub async fn chat_stream_with_retry(
         while let Some(result) = s.next().await {
             match result {
                 Ok(content) => {
-                    tracing::info!("Content: {content}");
                     output.push_str(&content);
                 }
                 Err(e) => {

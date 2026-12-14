@@ -47,8 +47,8 @@ impl Tool for ReadFileTool {
 
     async fn execute(
         &self,
-        _context: &ExecutionContext,
         args_json: &str,
+        _context: &ExecutionContext,
     ) -> anyhow::Result<String> {
         let args: ReadFileArgs = serde_json::from_str(args_json)?;
         match read(&args) {

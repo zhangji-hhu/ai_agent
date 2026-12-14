@@ -1,6 +1,6 @@
 use crate::gaia::{
     model::{GaiaEvalResult, GaiaOutput, GaiaRow},
-    solver::{solve_problem_with_retry, solve_promblem_with_tools},
+    solver::{solve_problem_with_retry, solve_problem_with_tools},
 };
 use crate::tools::ToolBox;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ If you are asked for a number, don't use a comma to write your number neither us
 If you are asked for a string, don't use articles, neither abbreviations (e.g., for cities), and write the digits in plain text unless specified otherwise.
 If you are asked for a comma-separated list, apply the above rules depending on whether the element is a number or a string."#;
 
-pub static GAIA_PROMPT_WITH_STRUCTED: LazyLock<String> = LazyLock::new(|| {
+pub static GAIA_PROMPT_WITH_STRUCTURED: LazyLock<String> = LazyLock::new(|| {
     let schema = schemars::schema_for!(GaiaOutput);
     let schema_str =
         serde_json::to_string_pretty(&schema).expect("GaiaOutput schema should serialize to JSON");
@@ -80,7 +80,7 @@ fn to_eval_result(
 pub async fn evaluate_gaia_single(problem: GaiaRow, model: &str) -> GaiaEvalResult {
     let result = solve_problem_with_retry(
         model,
-        &GAIA_PROMPT_WITH_STRUCTED.as_str(),
+        GAIA_PROMPT_WITH_STRUCTURED.as_str(),
         &problem.question,
     )
     .await;
@@ -92,6 +92,6 @@ pub async fn evaluate_gaia_single_with_tools(
     model: &str,
     toolbox: Arc<ToolBox>,
 ) -> GaiaEvalResult {
-    let result = solve_promblem_with_tools(model, GAIA_PROMPT, &problem.question, toolbox).await;
+    let result = solve_problem_with_tools(model, GAIA_PROMPT, &problem.question, toolbox).await;
     to_eval_result(problem, model, result)
 }

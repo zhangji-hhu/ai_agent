@@ -5,13 +5,10 @@ use std::{
 
 use ai_agent::{
     agent::{
-        Agent, ContentItem, ExecutionContext, confirmation::PendingToolCall,
-        confirmation::ToolConfirmation, context::TokenUsage, runtime::AgentStatus,
+        Agent, AgentStatus, ContentItem, ExecutionContext, PendingToolCall, TokenUsage,
+        ToolConfirmation,
     },
-    callback::{
-        approval::ApprovalCallback, context_optimizer::ContextOptimizer,
-        search_compressor::SearchCompressorCallback,
-    },
+    callback::{context_optimizer::ContextOptimizer, search_compressor::SearchCompressorCallback},
     constant::DEEPSEEK_V4_PRO,
     tools::{build_file_explorer_toolbox, build_toolbox},
 };
@@ -63,7 +60,6 @@ async fn main() -> anyhow::Result<()> {
 
     let agent = Agent::new(DEEPSEEK_V4_PRO, Some(instructions), toolbox)
         .with_max_steps(12)
-        .with_before_tool_callback(Arc::new(ApprovalCallback::new(["delete_file"])))
         .with_after_tool_callback(Arc::new(SearchCompressorCallback))
         .with_before_llm_callback(Arc::new(ContextOptimizer {
             token_threshold: 20_000,
@@ -140,13 +136,13 @@ async fn run_turn(
     session_usage: &mut TokenUsage,
 ) -> anyhow::Result<()> {
     let result = agent.run(Some(prompt), session_id, None).await?;
-    *session_usage = add_usage(*session_usage, result.context.token_usage);
+    *session_usage = add_usage(*session_usage, result.context.usage);
     print_tool_trace(&result.context);
 
     if result.status == AgentStatus::PendingConfirmation {
         let confirmations = ask_for_confirmations(&result.pending_tool_calls)?;
         let resumed = agent.run(None, session_id, Some(confirmations)).await?;
-        *session_usage = add_usage(*session_usage, resumed.context.token_usage);
+        *session_usage = add_usage(*session_usage, resumed.context.usage);
         print_tool_trace(&resumed.context);
         print_result(&resumed, session_usage);
     } else {
@@ -192,7 +188,7 @@ fn print_result(result: &ai_agent::agent::AgentResult, session_usage: &TokenUsag
     println!(
         "（本次 {} 步，本次 {} tokens；会话累计 prompt={} completion={} total={} tokens）",
         result.context.current_step,
-        result.context.token_usage.total_tokens,
+        result.context.usage.total_tokens,
         session_usage.prompt_tokens,
         session_usage.completion_tokens,
         session_usage.total_tokens,
@@ -214,7 +210,7 @@ fn print_tool_trace(context: &ExecutionContext) {
             continue;
         }
 
-        for item in event.content {
+        for item in &event.content {
             match item {
                 ContentItem::ToolCall(tool_call) => {
                     println!(

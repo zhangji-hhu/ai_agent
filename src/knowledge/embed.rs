@@ -1,4 +1,4 @@
-use anyhow::{Context, Ok};
+use anyhow::Context;
 use async_openai::{
     config::OpenAIConfig,
     types::embeddings::{CreateEmbeddingRequestArgs, EmbeddingInput},

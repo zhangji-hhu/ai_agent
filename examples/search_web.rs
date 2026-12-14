@@ -2,7 +2,6 @@ use ai_agent::{
     knowledge::{chunk::fixed_length_chunking, search::vector_search},
     tools::web_search::execute::{WebSearchArgs, search_web},
 };
-use anyhow::Ok;
 use tiktoken_rs::cl100k_base;
 use tracing::Level;
 use tracing_subscriber::FmtSubscriber;

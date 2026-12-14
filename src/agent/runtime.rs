@@ -22,7 +22,6 @@ use async_openai::types::chat::{
     ToolChoiceOptions,
 };
 use backon::{ExponentialBuilder, Retryable};
-use serde_json;
 use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
 
@@ -43,7 +42,7 @@ pub struct AgentResult {
 }
 
 #[derive(Debug)]
-pub struct StructedAgentResult<T> {
+pub struct StructuredAgentResult<T> {
     pub output: T,
     pub context: ExecutionContext,
     pub status: AgentStatus,
@@ -170,9 +169,11 @@ impl Agent {
                 .await?;
 
             if let Some(usage) = &response.usage {
-                context
-                    .token_usage
-                    .add(usage.prompt_tokens, usage.completion_tokens, 0);
+                context.usage.add(
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    usage.total_tokens,
+                );
             };
 
             let message = response
@@ -224,11 +225,11 @@ impl Agent {
         }
     }
 
-    pub async fn run_structed<T>(
+    pub async fn run_structured<T>(
         &self,
         user_input: &str,
         session_id: &str,
-    ) -> anyhow::Result<StructedAgentResult<T>>
+    ) -> anyhow::Result<StructuredAgentResult<T>>
     where
         T: schemars::JsonSchema + serde::de::DeserializeOwned,
     {
@@ -285,7 +286,7 @@ impl Agent {
                 .await?;
 
             if let Some(usage) = &response.usage {
-                context.token_usage.add(
+                context.usage.add(
                     usage.prompt_tokens,
                     usage.completion_tokens,
                     usage.total_tokens,
@@ -299,13 +300,15 @@ impl Agent {
                 .ok_or_else(|| anyhow::anyhow!("No choices in response"))?
                 .message;
 
-            let tool_calls = message
-                .tool_calls
-                .ok_or_else(|| anyhow::anyhow!("No tool calls in response"))?;
+            let tool_calls = message.tool_calls.ok_or_else(|| {
+                anyhow::anyhow!("Model returned no tool call despite tool_choice = required")
+            })?;
             self.record_tool_calls(&mut context, &tool_calls);
 
             let final_call = tool_calls.iter().find_map(|tool_call| match tool_call {
-                ChatCompletionMessageToolCalls::Function(f) if f.function.name == "final_anwer" => {
+                ChatCompletionMessageToolCalls::Function(f)
+                    if f.function.name == "final_answer" =>
+                {
                     Some(f)
                 }
                 _ => None,
@@ -320,7 +323,7 @@ impl Agent {
                     "tool",
                     vec![ContentItem::ToolResult {
                         tool_call_id: final_call.id.clone(),
-                        name: "final_anwer".to_string(),
+                        name: "final_answer".to_string(),
                         status: ToolResultStatus::Success,
                         content: raw_args.clone(),
                     }],
@@ -328,7 +331,7 @@ impl Agent {
 
                 context.final_result = Some(raw_args);
                 self.session_manager.save(context.session.clone()).await?;
-                return Ok(StructedAgentResult {
+                return Ok(StructuredAgentResult {
                     output: parsed,
                     context,
                     status: AgentStatus::Complete,
@@ -375,7 +378,7 @@ impl Agent {
                     let args_json = Value::Object(arguments).to_string();
 
                     match self.toolbox.get(&name) {
-                        Some(tool) => match tool.execute(context, &args_json).await {
+                        Some(tool) => match tool.execute(&args_json, context).await {
                             Ok(result) => (ToolResultStatus::Success, result),
                             Err(err) => (
                                 ToolResultStatus::Error,
@@ -494,7 +497,7 @@ impl Agent {
             let (mut status, mut content) = match short_circuited {
                 Some(result) => (ToolResultStatus::Success, result),
                 None => match self.toolbox.get(function_name) {
-                    Some(tool) => match tool.execute(context, arguments).await {
+                    Some(tool) => match tool.execute(arguments, context).await {
                         Ok(result) => {
                             tracing::info!("Tool result: {result}");
                             (ToolResultStatus::Success, result)
@@ -681,9 +684,7 @@ fn final_answer_tool_definition<T: schemars::JsonSchema>() -> anyhow::Result<Cha
 
     let function = FunctionObjectArgs::default()
         .name("final_answer")
-        .description(
-            "Return the final structured answer matching the specified schema. The agent will stop executing after receiving this tool call.",
-        )
+        .description("Return the final structured answer matching the required schema.")
         .parameters(schema_json?)
         .build()
         .map_err(|e| anyhow::anyhow!("Failed to build final_answer tool definition: {}", e))?;

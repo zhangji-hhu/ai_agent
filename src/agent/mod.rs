@@ -5,6 +5,7 @@ pub mod event;
 pub mod llm_request;
 pub mod runtime;
 
-pub use context::ExecutionContext;
+pub use confirmation::{PendingToolCall, ToolConfirmation};
+pub use context::{ExecutionContext, TokenUsage};
 pub use event::{ContentItem, Event, ToolResultStatus};
-pub use runtime::{Agent, AgentResult};
+pub use runtime::{Agent, AgentResult, AgentStatus};

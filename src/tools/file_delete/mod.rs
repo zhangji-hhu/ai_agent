@@ -26,10 +26,18 @@ impl Tool for DeleteFileTool {
             .expect("schema is always serializable")
     }
 
+    fn requires_confirmation(&self) -> bool {
+        true
+    }
+
+    fn confirmation_message_template(&self) -> &str {
+        "即将执行不可逆的文件删除操作：{arguments}，是否批准？"
+    }
+
     async fn execute(
         &self,
-        _context: &ExecutionContext,
         args_json: &str,
+        _context: &ExecutionContext,
     ) -> anyhow::Result<String> {
         let args: DeleteFileArgs = serde_json::from_str(args_json)?;
         tracing::info!("🗑️  Attempting to delete: {}", args.file_path);

@@ -36,8 +36,8 @@ impl Tool for UnzipFileTool {
 
     async fn execute(
         &self,
-        _context: &ExecutionContext,
         args_json: &str,
+        _context: &ExecutionContext,
     ) -> anyhow::Result<String> {
         let args: UnzipFileArgs = serde_json::from_str(args_json)?;
         match unzip(&args.zip_path, args.extract_to.as_deref()) {

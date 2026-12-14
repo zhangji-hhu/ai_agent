@@ -29,10 +29,7 @@ async fn run_demo(
         .await?;
 
     println!("\n最终回答: {}", result.output.unwrap());
-    println!(
-        "累计消耗 tokens: {}",
-        result.context.token_usage.total_tokens
-    );
+    println!("累计消耗 tokens: {}", result.context.usage.total_tokens);
 
     Ok(())
 }
