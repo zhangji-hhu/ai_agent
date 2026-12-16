@@ -4,6 +4,7 @@ pub mod constant;
 pub mod gaia;
 pub mod knowledge;
 pub mod llm;
+pub mod memory;
 pub mod model;
 pub mod session;
 pub mod tools;

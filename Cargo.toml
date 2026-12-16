@@ -32,6 +32,10 @@ path = "examples/context_optimize.rs"
 name = "multi_turn"
 path = "examples/multi_turn.rs"
 
+[[example]]
+name = "task_memory"
+path = "examples/task_memory.rs"
+
 [dependencies]
 anyhow = "1.0.104"
 async-openai = { version = "0.43.0", features = ["chat-completion", "embedding"] }
@@ -43,6 +47,7 @@ dotenvy = "0.15.7"
 futures = "0.3.34"
 reqwest = { version = "0.13.5", features = ["json"] }
 rmcp = { version = "3.10.0", features = ["client", "server", "macros", "transport-child-process", "transport-io"] }
+rusqlite = "0.40.2"
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

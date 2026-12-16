@@ -5,9 +5,13 @@ pub mod file_read;
 pub mod file_unzip;
 pub mod mcp;
 pub mod read_image;
+pub mod recall_memory;
 pub mod web_search;
 
+pub use recall_memory::RecallMemoryTool;
+
 use crate::agent::ExecutionContext;
+use crate::memory::manager::TaskMemoryManager;
 use crate::tools::{
     calculator::CalculatorTool, file_delete::DeleteFileTool, file_list::ListFileTool,
     file_read::ReadFileTool, file_unzip::UnzipFileTool, mcp::McpTool, mcp::client::McpClient,
@@ -66,6 +70,23 @@ pub async fn build_toolbox() -> anyhow::Result<ToolBox> {
     for tool in mcp_client.list_tools().await? {
         tools.push(Box::new(McpTool::new(mcp_client.clone(), tool)));
     }
+
+    Ok(into_toolbox(tools))
+}
+
+/// GAIA 解题场景的 toolbox：在通用工具之上，加上长期记忆的工具式检索
+/// （RecallMemoryTool）。自动注入（MemoryInjectionCallback）走的是
+/// Agent::with_before_llm_callback，不经过这里，两者共享同一份
+/// Arc<TaskMemoryManager>。
+pub async fn build_gaia_toolbox(memory_manager: Arc<TaskMemoryManager>) -> anyhow::Result<ToolBox> {
+    let mut tools: Vec<Box<dyn Tool>> = vec![Box::new(CalculatorTool), Box::new(WebSearchTool)];
+
+    let mcp_client = Arc::new(McpClient::connect().await?);
+    for tool in mcp_client.list_tools().await? {
+        tools.push(Box::new(McpTool::new(mcp_client.clone(), tool)));
+    }
+
+    tools.push(Box::new(RecallMemoryTool::new(memory_manager)));
 
     Ok(into_toolbox(tools))
 }

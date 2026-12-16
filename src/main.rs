@@ -5,24 +5,37 @@ use std::{
 
 use ai_agent::{
     agent::{
-        Agent, AgentStatus, ContentItem, ExecutionContext, PendingToolCall, TokenUsage,
+        Agent, AgentStatus, ContentItem, Event, ExecutionContext, PendingToolCall, TokenUsage,
         ToolConfirmation,
     },
-    callback::{context_optimizer::ContextOptimizer, search_compressor::SearchCompressorCallback},
-    constant::DEEPSEEK_V4_PRO,
-    tools::{build_file_explorer_toolbox, build_toolbox},
+    callback::{
+        context_optimizer::ContextOptimizer, memory_injection::MemoryInjectionCallback,
+        search_compressor::SearchCompressorCallback,
+    },
+    constant::{DEEPSEEK_V4_PRO, QIANWEN_EMBEDDING},
+    memory::manager::TaskMemoryManager,
+    tools::{RecallMemoryTool, build_file_explorer_toolbox, build_toolbox},
 };
 use chrono::Local;
 use uuid::Uuid;
 
+const DEFAULT_MEMORY_DB: &str = "task_memories.db";
+const MEMORY_TOP_K: usize = 3;
+/// 写入记忆时连同上一轮用户请求一起交给抽取模型：
+/// 这样用户下一轮纠正上一轮回答时，模型能看到原始问题和错误尝试；
+/// 普通追问则由抽取 prompt 的多轮说明聚焦到最新一轮。
+const MEMORY_CONTEXT_USER_TURNS: usize = 2;
+
 const HELP: &str = r#"命令：
   /help       显示帮助
-  /new        开始一个新的会话
+  /new        开始一个新的会话（不会清空长期记忆）
   /session    显示当前会话 ID
   /quit       退出
 
 直接输入问题即可。助手可以搜索网页、计算、管理费用、探索文件，
-并在执行删除文件前请求确认。"#;
+并在执行删除文件前请求确认。每次任务完成后，助手会把本次解题经验
+存入长期记忆（task_memories.db，可用 TASK_MEMORY_DB 指定路径），
+下次遇到类似问题时自动参考。"#;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -32,14 +45,29 @@ async fn main() -> anyhow::Result<()> {
         .with_max_level(tracing::Level::WARN)
         .init();
 
+    // 长期记忆数据库：默认放在当前目录，可用 TASK_MEMORY_DB 覆盖。
+    let memory_db =
+        std::env::var("TASK_MEMORY_DB").unwrap_or_else(|_| DEFAULT_MEMORY_DB.to_string());
+    let memory_manager = Arc::new(TaskMemoryManager::new(
+        &memory_db,
+        DEEPSEEK_V4_PRO,
+        QIANWEN_EMBEDDING,
+    )?);
+
     println!("Rust AI Agent");
     println!("输入 /help 查看命令，输入 /quit 退出。\n");
+    println!("长期记忆数据库：{memory_db}");
     println!("正在连接工具...");
 
     // Combine the tutorial's general and file-exploration toolboxes into the
     // complete toolbox used by the terminal application.
     let mut toolbox = build_toolbox().await?;
     toolbox.extend(build_file_explorer_toolbox(DEEPSEEK_V4_PRO));
+    // 工具式检索：LLM 可以主动调用 recall_memory 查找过往解题记录。
+    toolbox.insert(
+        "recall_memory".to_string(),
+        Box::new(RecallMemoryTool::new(memory_manager.clone())),
+    );
     let toolbox = Arc::new(toolbox);
 
     let now = Local::now().format("%Y-%m-%d %H:%M:%S");
@@ -55,18 +83,25 @@ async fn main() -> anyhow::Result<()> {
 3. 涉及费用数据时使用 Expense MCP 工具，不要编造记录。
 4. 探索压缩包或文件时，先 list_files/read_file/read_image 获取事实再下结论。
 5. 删除文件是不可逆操作，只有用户明确要求且确认后才执行。
-6. 工具返回后直接给出自然、准确的结论，不要泄露内部推理。"#
+6. 工具返回后直接给出自然、准确的结论，不要泄露内部推理。
+7. 系统会自动提供与当前问题相关的历史经验；需要主动查找过往解题记录时，可调用 recall_memory。
+8. 如果用户指出之前的回答有误，请承认并修正，不要坚持错误结论。"#
     );
 
-    let agent = Agent::new(DEEPSEEK_V4_PRO, Some(instructions), toolbox)
+    // 每轮 LLM 调用前，MemoryInjectionCallback 会先检索并注入相关长期记忆；
+    // ContextOptimizer 再根据 token 预算做压缩/摘要。
+    let mut agent = Agent::new(DEEPSEEK_V4_PRO, Some(instructions), toolbox)
         .with_max_steps(12)
         .with_after_tool_callback(Arc::new(SearchCompressorCallback))
-        .with_before_llm_callback(Arc::new(ContextOptimizer {
-            token_threshold: 20_000,
-            compaction_keep_recent: 6,
-            keep_recent: 6,
-            ..ContextOptimizer::new(DEEPSEEK_V4_PRO)
-        }));
+        .with_before_llm_callback(Arc::new(
+            MemoryInjectionCallback::new(memory_manager.clone()).with_top_k(MEMORY_TOP_K),
+        ));
+    agent = agent.with_before_llm_callback(Arc::new(ContextOptimizer {
+        token_threshold: 20_000,
+        compaction_keep_recent: 6,
+        keep_recent: 6,
+        ..ContextOptimizer::new(DEEPSEEK_V4_PRO)
+    }));
 
     let mut session_id = new_session_id();
     let mut session_usage = TokenUsage::default();
@@ -109,7 +144,14 @@ async fn main() -> anyhow::Result<()> {
             }
             prompt => {
                 println!("\n助手正在处理...");
-                if let Err(error) = run_turn(&agent, prompt, &session_id, &mut session_usage).await
+                if let Err(error) = run_turn(
+                    &agent,
+                    &memory_manager,
+                    prompt,
+                    &session_id,
+                    &mut session_usage,
+                )
+                .await
                 {
                     eprintln!("\n执行失败：{error:#}");
                     eprintln!("你可以继续输入问题，或使用 /new 开始新会话。\n");
@@ -131,25 +173,77 @@ fn short_session_id(session_id: &str) -> &str {
 
 async fn run_turn(
     agent: &Agent,
+    memory_manager: &TaskMemoryManager,
     prompt: &str,
     session_id: &str,
     session_usage: &mut TokenUsage,
 ) -> anyhow::Result<()> {
-    let result = agent.run(Some(prompt), session_id, None).await?;
+    let mut result = agent.run(Some(prompt), session_id, None).await?;
     *session_usage = add_usage(*session_usage, result.context.usage);
     print_tool_trace(&result.context);
 
-    if result.status == AgentStatus::PendingConfirmation {
+    // 支持连续多轮确认：一次工具确认后模型可能还会请求确认另一个高危操作，
+    // 必须一直执行到最终回答，不能在第一次恢复后就当成任务完成。
+    while result.status == AgentStatus::PendingConfirmation {
         let confirmations = ask_for_confirmations(&result.pending_tool_calls)?;
-        let resumed = agent.run(None, session_id, Some(confirmations)).await?;
-        *session_usage = add_usage(*session_usage, resumed.context.usage);
-        print_tool_trace(&resumed.context);
-        print_result(&resumed, session_usage);
-    } else {
-        print_result(&result, session_usage);
+        result = agent.run(None, session_id, Some(confirmations)).await?;
+        *session_usage = add_usage(*session_usage, result.context.usage);
+        print_tool_trace(&result.context);
+    }
+
+    print_result(&result, session_usage);
+
+    // 只有拿到最终回答的完整任务才写入长期记忆。
+    if result.status == AgentStatus::Complete {
+        remember_turn(memory_manager, &result.context).await;
     }
 
     Ok(())
+}
+
+async fn remember_turn(memory_manager: &TaskMemoryManager, context: &ExecutionContext) {
+    let events = recent_turn_events(context.events(), MEMORY_CONTEXT_USER_TURNS);
+    if events.is_empty() {
+        return;
+    }
+
+    match memory_manager.save(events).await {
+        Ok(Some(_)) => println!("🧠 已将本次任务存入长期记忆。"),
+        Ok(None) => {}
+        Err(error) => eprintln!("长期记忆保存失败：{error:#}"),
+    }
+}
+
+/// 取事件流里最近 `max_user_turns` 轮用户请求（从对应 user 消息开始）。
+///
+/// - 普通单轮：只包含当前这一轮；
+/// - 多轮：包含上一轮 + 当前轮，让“用户纠正上一轮回答”的场景仍能看到
+///   原始问题和错误尝试；
+/// - 待确认工具调用恢复时，同一条 user 消息会被保留，但事件可跨多个
+///   execution_id，因此按 user 消息切片而不是按 execution_id 过滤。
+fn recent_turn_events(events: &[Event], max_user_turns: usize) -> &[Event] {
+    if max_user_turns == 0 {
+        return &[];
+    }
+
+    let user_turn_starts: Vec<usize> = events
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| {
+            event
+                .content
+                .iter()
+                .any(|item| matches!(item, ContentItem::Message { role, .. } if role == "user"))
+                .then_some(index)
+        })
+        .collect();
+
+    let start_position = user_turn_starts.len().saturating_sub(max_user_turns);
+    let Some(&start) = user_turn_starts.get(start_position) else {
+        return &[];
+    };
+
+    &events[start..]
 }
 
 fn ask_for_confirmations(
@@ -232,5 +326,109 @@ fn print_tool_trace(context: &ExecutionContext) {
                 ContentItem::Message { .. } => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message_event(execution_id: &str, author: &str, role: &str, content: &str) -> Event {
+        Event::new(
+            execution_id,
+            author,
+            vec![ContentItem::Message {
+                role: role.to_string(),
+                content: content.to_string(),
+            }],
+        )
+    }
+
+    fn assert_user_message(event: &Event, expected: &str) {
+        assert!(
+            event.content.iter().any(|item| matches!(
+                item,
+                ContentItem::Message { role, content } if role == "user" && content == expected
+            )),
+            "event should contain user message {expected:?}: {event:?}"
+        );
+    }
+
+    #[test]
+    fn recent_turn_events_with_one_turn_keeps_resumed_confirmation_events_together() {
+        let events = vec![
+            message_event("old-exec", "user", "user", "旧问题"),
+            message_event("exec-1", "user", "user", "删除这个文件"),
+            message_event("exec-1", "tool", "tool", "等待确认"),
+            message_event("exec-2", "tool", "tool", "文件已删除"),
+            message_event("exec-2", "agent", "assistant", "已删除"),
+        ];
+
+        let current = recent_turn_events(&events, 1);
+
+        assert_eq!(current.len(), 4);
+        assert_eq!(current[0].execution_id, "exec-1");
+        assert_user_message(&current[0], "删除这个文件");
+        assert_eq!(current[3].execution_id, "exec-2");
+        assert!(matches!(
+            &current[3].content[0],
+            ContentItem::Message { role, content } if role == "assistant" && content == "已删除"
+        ));
+    }
+
+    #[test]
+    fn recent_turn_events_with_two_turns_includes_previous_turn_for_corrections() {
+        let events = vec![
+            message_event("exec-1", "user", "user", "第一问"),
+            message_event("exec-1", "agent", "assistant", "第一答"),
+            message_event("exec-2", "user", "user", "不对，应该这样算"),
+            message_event("exec-2", "agent", "assistant", "第二答"),
+        ];
+
+        let current = recent_turn_events(&events, 2);
+
+        assert_eq!(current.len(), 4);
+        assert_user_message(&current[0], "第一问");
+        assert_user_message(&current[2], "不对，应该这样算");
+        assert!(matches!(
+            &current[3].content[0],
+            ContentItem::Message { role, content } if role == "assistant" && content == "第二答"
+        ));
+    }
+
+    #[test]
+    fn recent_turn_events_keeps_only_last_two_user_turns() {
+        let events = vec![
+            message_event("exec-1", "user", "user", "第一问"),
+            message_event("exec-1", "agent", "assistant", "第一答"),
+            message_event("exec-2", "user", "user", "第二问"),
+            message_event("exec-2", "agent", "assistant", "第二答"),
+            message_event("exec-3", "user", "user", "第三问"),
+            message_event("exec-3", "agent", "assistant", "第三答"),
+        ];
+
+        let current = recent_turn_events(&events, 2);
+
+        assert_eq!(current.len(), 4);
+        assert_user_message(&current[0], "第二问");
+        assert_user_message(&current[2], "第三问");
+        assert!(matches!(
+            &current[3].content[0],
+            ContentItem::Message { role, content } if role == "assistant" && content == "第三答"
+        ));
+    }
+
+    #[test]
+    fn recent_turn_events_is_empty_without_user_message_or_when_limit_is_zero() {
+        let assistant_only = vec![message_event(
+            "exec-1",
+            "agent",
+            "assistant",
+            "没有用户输入",
+        )];
+        assert!(recent_turn_events(&assistant_only, 2).is_empty());
+
+        let one_turn = vec![message_event("exec-1", "user", "user", "第一问")];
+        assert!(recent_turn_events(&one_turn, 0).is_empty());
     }
 }
