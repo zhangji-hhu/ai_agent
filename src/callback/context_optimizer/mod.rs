@@ -1,4 +1,3 @@
-pub mod slide_window;
 pub mod compact;
 pub mod summary;
 

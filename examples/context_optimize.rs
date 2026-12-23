@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ai_agent::{
     agent::{Agent, llm_request::BeforeLlmCallback},
-    callback::context_optimizer::{ContextOptimizer, slide_window::SlidingWindow},
+    callback::context_optimizer::ContextOptimizer,
     constant::DEEPSEEK_V4_PRO,
     tools::{ToolBox, build_toolbox},
 };
@@ -41,28 +41,12 @@ async fn main() -> anyhow::Result<()> {
         .with_max_level(tracing::Level::INFO)
         .init();
 
-    // toolbox 只需要建一次，三个演示共用（Arc clone 很便宜）。
+    // toolbox 只需要建一次，两个演示共用（Arc clone 很便宜）。
     let toolbox = Arc::new(build_toolbox().await?);
 
-    // 三个演示互相独立，想单独看哪个效果，把其余两段注释掉即可。
+    // 两个演示互相独立，想单独看哪个效果，把另一个注释掉即可。
 
-    // ── 演示一：滑动窗口 ──────────────────────────────────────
-    // 只按"最近 N 条"砍，完全不管每条内容有多大，最容易看出它的局限。
-    {
-        let sliding = SlidingWindow {
-            model: DEEPSEEK_V4_PRO.to_string(),
-            token_threshold: 3_500,
-            window_size: 2,
-        };
-        run_demo(
-            "演示一：滑动窗口 SlidingWindow",
-            toolbox.clone(),
-            Arc::new(sliding),
-        )
-        .await?;
-    }
-
-    // ── 演示二：只用压缩 ──────────────────────────────────────
+    // ── 演示一：只用压缩 ──────────────────────────────────────
     // 关掉总结，看压缩单独能不能把上下文压住。
     {
         let compaction_only = ContextOptimizer {
@@ -72,14 +56,14 @@ async fn main() -> anyhow::Result<()> {
             ..ContextOptimizer::new(DEEPSEEK_V4_PRO)
         };
         run_demo(
-            "演示二：只用压缩 Compaction",
+            "演示一：只用压缩 Compaction",
             toolbox.clone(),
             Arc::new(compaction_only),
         )
         .await?;
     }
 
-    // ── 演示三：只用总结 ──────────────────────────────────────
+    // ── 演示二：只用总结 ──────────────────────────────────────
     // 关掉压缩，逼总结自己扛下所有精简工作，最容易看到总结生效。
     {
         let summarization_only = ContextOptimizer {
@@ -89,7 +73,7 @@ async fn main() -> anyhow::Result<()> {
             ..ContextOptimizer::new(DEEPSEEK_V4_PRO)
         };
         run_demo(
-            "演示三：只用总结 Summarization",
+            "演示二：只用总结 Summarization",
             toolbox.clone(),
             Arc::new(summarization_only),
         )
