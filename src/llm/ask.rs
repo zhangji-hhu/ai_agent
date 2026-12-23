@@ -1,3 +1,4 @@
+use async_openai::error::OpenAIError;
 use async_openai::types::chat::{
     ChatCompletionRequestMessage, ChatCompletionRequestUserMessageArgs,
     CreateChatCompletionRequestArgs, ResponseFormat, ResponseFormatJsonSchema,
@@ -104,14 +105,34 @@ pub async fn ask_text(model: &str, prompt: &str) -> anyhow::Result<String> {
 
     let response = (|| async { client.chat().create(request.clone()).await })
         .retry(ExponentialBuilder::default().with_max_times(3))
+        .when(is_retryable)
         .await?;
 
-    response
+    let message = response
         .choices
         .into_iter()
         .next()
-        .and_then(|choice| choice.message.content)
+        .ok_or_else(|| anyhow::anyhow!("No choices in response"))?
+        .message;
+
+    if let Some(refusal) = message.refusal {
+        anyhow::bail!("Model refused to answer: {refusal}");
+    }
+
+    message
+        .content
         .ok_or_else(|| anyhow::anyhow!("No content in response"))
+}
+
+fn is_retryable(error: &OpenAIError) -> bool {
+    match error {
+        OpenAIError::Reqwest(_) => true,
+        OpenAIError::ApiError(api) => matches!(
+            api.api_error.r#type.as_deref(),
+            Some("rate_limit_exceeded" | "server_error")
+        ),
+        _ => false,
+    }
 }
 
 /// 让模型严格按 `T` 的 JSON Schema 输出结构化结果。
@@ -147,13 +168,22 @@ where
 
     let response = (|| async { client.chat().create(request.clone()).await })
         .retry(ExponentialBuilder::default().with_max_times(3))
+        .when(is_retryable)
         .await?;
 
-    let content = response
+    let message = response
         .choices
         .into_iter()
         .next()
-        .and_then(|choice| choice.message.content)
+        .ok_or_else(|| anyhow::anyhow!("No choices in response"))?
+        .message;
+
+    if let Some(refusal) = message.refusal {
+        anyhow::bail!("Model refused to answer: {refusal}");
+    }
+
+    let content = message
+        .content
         .ok_or_else(|| anyhow::anyhow!("No content in response"))?;
 
     serde_json::from_str(&content).map_err(|error| {

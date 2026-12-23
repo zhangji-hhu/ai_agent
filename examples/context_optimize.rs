@@ -25,7 +25,7 @@ async fn run_demo(
         .with_before_llm_callback(callback);
 
     let result = agent
-        .run(Some(QUERY), &Uuid::new_v4().to_string(), None)
+        .run::<String>(Some(QUERY), &Uuid::new_v4().to_string(), None)
         .await?;
 
     println!("\n最终回答: {}", result.output.unwrap());

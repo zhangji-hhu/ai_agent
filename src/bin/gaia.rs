@@ -1,12 +1,12 @@
 use ai_agent::{
-    constant::DEEPSEEK_V4_PRO,
+    constant::{DEEPSEEK_V4_PRO, FINAL_ANSWER_TOOL_NAME},
     gaia::{
         dataset::load_gaia_level1,
         evaluator::{evaluate_gaia_single, evaluate_gaia_single_with_tools},
-        model::GaiaEvalResult,
+        model::{GaiaEvalResult, GaiaOutput},
     },
     llm::semaphore::get_semaphore,
-    tools::build_toolbox,
+    tools::{build_toolbox, final_answer::FinalAnswerTool},
 };
 use std::{collections::HashMap, sync::Arc};
 use tokio::task::JoinSet;
@@ -27,7 +27,12 @@ async fn main() -> anyhow::Result<()> {
 
 pub async fn gaia_level1_experiment() -> anyhow::Result<()> {
     let problems = load_gaia_level1().await?;
-    let toolbox = Arc::new(build_toolbox().await?);
+    let mut toolbox = build_toolbox().await?;
+    toolbox.insert(
+        FINAL_ANSWER_TOOL_NAME.to_owned(),
+        Box::new(FinalAnswerTool::<GaiaOutput>::new()),
+    );
+    let toolbox = Arc::new(toolbox);
 
     let mut set = JoinSet::new();
 

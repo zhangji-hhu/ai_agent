@@ -3,9 +3,12 @@ pub mod file_delete;
 pub mod file_list;
 pub mod file_read;
 pub mod file_unzip;
+pub mod final_answer;
 pub mod mcp;
+pub mod plan;
 pub mod read_image;
 pub mod recall_memory;
+pub mod reflect;
 pub mod web_search;
 
 pub use recall_memory::RecallMemoryTool;

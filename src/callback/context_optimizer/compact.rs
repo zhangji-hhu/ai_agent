@@ -1,8 +1,30 @@
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use serde_json::Value;
 
 use crate::agent::{ContentItem, event::ToolCall, llm_request::LlmRequest};
+
+static TOOLCALL_COMPACTION_RULES: LazyLock<HashMap<&'static str, &'static str>> =
+    LazyLock::new(|| HashMap::from([("create_file", "[Content saved to file]")]));
+
+static TOOLRESULT_COMPACTION_RULES: LazyLock<HashMap<&'static str, &'static str>> =
+    LazyLock::new(|| {
+        HashMap::from([
+            (
+                "read_file",
+                "File content from {file_path}. Re-read if needed.",
+            ),
+            (
+                "web_search",
+                "Search results processed. Query: {query}. Re-search if needed.",
+            ),
+            (
+                "tavily_search",
+                "Search results processed. Query: {query}. Re-search if needed.",
+            ),
+        ])
+    });
 
 pub struct Compaction {
     pub keep_recent: usize,
@@ -17,10 +39,24 @@ impl Compaction {
             match item {
                 ContentItem::ToolCall(ToolCall {
                     tool_call_id,
+                    name,
                     arguments,
-                    ..
                 }) => {
                     call_args.insert(tool_call_id.clone(), arguments.clone());
+                    if idx >= protect_from {
+                        continue;
+                    }
+                    let Some(rule) = TOOLCALL_COMPACTION_RULES.get(name.as_str()) else {
+                        continue;
+                    };
+                    let mut compressed_args = arguments.clone();
+                    if let Some(args) = compressed_args.as_object_mut() {
+                        args.insert(
+                            "content".to_owned(),
+                            Value::String(rule.to_string()),
+                        );
+                    }
+                    *arguments = compressed_args;
                 }
                 ContentItem::ToolResult {
                     tool_call_id,
@@ -31,34 +67,27 @@ impl Compaction {
                     if idx >= protect_from {
                         continue;
                     }
-
-                    let args = call_args.get(tool_call_id);
-                    let replacement = match name.as_str() {
-                        "read_file" => {
-                            let path = args
-                                .and_then(|a| a.get("file_path"))
-                                .and_then(Value::as_str)
-                                .unwrap_or("unknown");
-
-                            Some(format!(
-                                "File '{path}' was already read. Call read_file again if you need it."
-                            ))
-                        }
-                        "web_search" => {
-                            let query = args
-                                .and_then(|a| a.get("query"))
-                                .and_then(Value::as_str)
-                                .unwrap_or("unknown");
-                            Some(format!(
-                                "Search results for '{query}' were already processed. Call web_search again if you need them."
-                            ))
-                        }
-                        _ => None,
+                    let Some(rule) = TOOLRESULT_COMPACTION_RULES.get(name.as_str()) else {
+                        continue;
                     };
-
-                    if let Some(replacement) = replacement {
-                        *content = replacement;
-                    }
+                    let Some(args) = call_args.get(tool_call_id) else {
+                        continue;
+                    };
+                    let replacement = rule
+                        .replace(
+                            "{file_path}",
+                            args.get("file_path")
+                                .or_else(|| args.get("path"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("unknown"),
+                        )
+                        .replace(
+                            "{query}",
+                            args.get("query")
+                                .and_then(Value::as_str)
+                                .unwrap_or("unknown"),
+                        );
+                    *content = replacement;
                 }
                 _ => {}
             }
@@ -95,6 +124,7 @@ mod tests {
                     content: "custom output".to_string(),
                 },
             ],
+            ..Default::default()
         };
 
         Compaction { keep_recent: 1 }.apply(&mut request);

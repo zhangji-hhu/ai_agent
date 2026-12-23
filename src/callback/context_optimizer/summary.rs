@@ -5,8 +5,9 @@ use async_openai::types::chat::{
 use serde_json::Value;
 
 use crate::{
-    agent::{ContentItem, ExecutionContext, event::ToolCall, llm_request::LlmRequest},
+    agent::{ContentItem, event::ToolCall, llm_request::LlmRequest},
     callback::context_optimizer::find_safe_start,
+    session::model::Session,
 };
 
 const SUMMARIZATION_PROMPT: &str = "You are summarizing an AI agent's work-in-progress \
@@ -22,7 +23,7 @@ pub struct Summarization {
 impl Summarization {
     pub async fn apply(
         &self,
-        context: &mut ExecutionContext,
+        session: &mut Session,
         request: &mut LlmRequest,
     ) -> anyhow::Result<()> {
         if request.contents.len() <= self.keep_recent {
@@ -37,8 +38,8 @@ impl Summarization {
             return Ok(());
         };
 
-        let last_summary_idx = context
-            .state_mut()
+        let last_summary_idx = session
+            .state
             .get("last_summary_idx")
             .and_then(Value::as_u64)
             .map(|v| v as usize)
@@ -55,8 +56,8 @@ impl Summarization {
         let history_text = format_history(to_summarize);
         let new_summary_chunk = self.generate_summary(&history_text).await?;
 
-        let existing_summary = context
-            .state_mut()
+        let existing_summary = session
+            .state
             .get("context_summary")
             .and_then(Value::as_str)
             .map(str::to_string);
@@ -64,15 +65,15 @@ impl Summarization {
             Some(prev) => format!("{prev}\n\n{new_summary_chunk}"),
             None => new_summary_chunk,
         };
-        request.append_instructions(format!("[Summary of earlier progress]\n{full_summary}"));
+        request.append_instruction(format!("[Summary of earlier progress]\n{full_summary}"));
 
         request.contents.drain((user_idx + 1)..summary_end);
-        context.state_mut().insert(
+        session.state.insert(
             "last_summary_idx".to_string(),
             Value::from((summary_end - 1) as u64),
         );
-        context
-            .state_mut()
+        session
+            .state
             .insert("context_summary".to_string(), Value::String(full_summary));
 
         Ok(())

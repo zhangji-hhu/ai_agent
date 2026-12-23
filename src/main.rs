@@ -178,7 +178,7 @@ async fn run_turn(
     session_id: &str,
     session_usage: &mut TokenUsage,
 ) -> anyhow::Result<()> {
-    let mut result = agent.run(Some(prompt), session_id, None).await?;
+    let mut result = agent.run::<String>(Some(prompt), session_id, None).await?;
     *session_usage = add_usage(*session_usage, result.context.usage);
     print_tool_trace(&result.context);
 
@@ -186,7 +186,9 @@ async fn run_turn(
     // 必须一直执行到最终回答，不能在第一次恢复后就当成任务完成。
     while result.status == AgentStatus::PendingConfirmation {
         let confirmations = ask_for_confirmations(&result.pending_tool_calls)?;
-        result = agent.run(None, session_id, Some(confirmations)).await?;
+        result = agent
+            .run::<String>(None, session_id, Some(confirmations))
+            .await?;
         *session_usage = add_usage(*session_usage, result.context.usage);
         print_tool_trace(&result.context);
     }
@@ -271,7 +273,7 @@ fn ask_for_confirmations(
     Ok(confirmations)
 }
 
-fn print_result(result: &ai_agent::agent::AgentResult, session_usage: &TokenUsage) {
+fn print_result(result: &ai_agent::agent::AgentResult<String>, session_usage: &TokenUsage) {
     println!(
         "\n助手：{}",
         result

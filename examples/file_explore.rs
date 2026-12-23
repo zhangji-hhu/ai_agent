@@ -38,7 +38,7 @@ async fn main() -> anyhow::Result<()> {
 
     let session_id = Uuid::new_v4().to_string();
     let mut result = agent
-        .run(
+        .run::<String>(
             Some(
                 r#"读一下这个压缩包里的候选人信息和职位要求，判断出最合适的候选人。
 确认完之后，把 job_description.txt 删掉，因为信息已经用完了，不需要再占地方。
@@ -51,7 +51,7 @@ async fn main() -> anyhow::Result<()> {
 
     while result.status == AgentStatus::PendingConfirmation {
         let confirmations = ask_for_confirmations(&result.pending_tool_calls)?;
-        result = agent.run(None, &session_id, Some(confirmations)).await?;
+        result = agent.run::<String>(None, &session_id, Some(confirmations)).await?;
     }
 
     println!("回答: {}", result.output.unwrap());

@@ -75,6 +75,19 @@ async fn solve_problem(model: &str, system: &str, prompt: &str) -> anyhow::Resul
     Ok(output)
 }
 
+pub async fn solve_problem_with_tools_with_retry(
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    toolbox: Arc<ToolBox>,
+) -> anyhow::Result<GaiaOutput> {
+    let op = || async {
+        solve_problem_with_tools(model, system_prompt, user_prompt, toolbox.clone()).await
+    };
+    op.retry(ExponentialBuilder::default().with_max_times(3))
+        .await
+}
+
 pub async fn solve_problem_with_tools(
     model: &str,
     system_prompt: &str,
@@ -83,7 +96,11 @@ pub async fn solve_problem_with_tools(
 ) -> anyhow::Result<GaiaOutput> {
     let agent = Agent::new(model, Some(system_prompt), toolbox).with_max_steps(15);
     let result = agent
-        .run_structured::<GaiaOutput>(user_prompt, &Uuid::new_v4().to_string())
+        .run::<GaiaOutput>(Some(user_prompt), &Uuid::new_v4().to_string(), None)
         .await?;
-    Ok(result.output)
+    Ok(result.output.unwrap_or(GaiaOutput {
+        is_solvable: false,
+        unsolvable_reason: String::from("Agent returns no answer"),
+        final_answer: String::default(),
+    }))
 }

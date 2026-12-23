@@ -4,9 +4,10 @@ pub mod summary;
 
 use std::collections::HashSet;
 use crate::{
-    agent::{ContentItem, ExecutionContext, event::ToolCall, llm_request::{BeforeLlmCallback, LlmRequest}}, callback::context_optimizer::{compact::Compaction, summary::Summarization}
+    agent::{ContentItem, event::ToolCall, llm_request::{BeforeLlmCallback, LlmRequest}},
+    callback::context_optimizer::{compact::Compaction, summary::Summarization},
+    session::model::Session,
 };
-
 
 pub struct ContextOptimizer{
     pub model: String,
@@ -19,12 +20,12 @@ pub struct ContextOptimizer{
 
 impl ContextOptimizer {
     pub fn new(model: impl Into<String>) -> Self {
-        Self { 
-            model: model.into(), 
-            token_threshold: 20_000, 
-            enable_compaction: true, 
-            compaction_keep_recent: 4, 
-            enable_summarization: true, 
+        Self {
+            model: model.into(),
+            token_threshold: 20_000,
+            enable_compaction: true,
+            compaction_keep_recent: 4,
+            enable_summarization: true,
             keep_recent: 5,
         }
     }
@@ -32,7 +33,7 @@ impl ContextOptimizer {
 
 #[async_trait::async_trait]
 impl BeforeLlmCallback for ContextOptimizer {
-    async fn call(&self, context: &mut ExecutionContext, request: &mut LlmRequest) {
+    async fn call(&self, session: &mut Session, request: &mut LlmRequest) {
         let before: usize = count_tokens(&self.model, request);
         if before < self.token_threshold {
             return;
@@ -42,9 +43,10 @@ impl BeforeLlmCallback for ContextOptimizer {
         );
 
         if self.enable_compaction {
-            Compaction{
+            Compaction {
                 keep_recent: self.compaction_keep_recent,
-            }.apply(request);
+            }
+            .apply(request);
             let after = count_tokens(&self.model, request);
             tracing::info!("ContextOptimizer: compaction brought it to {after} tokens");
             if after < self.token_threshold {
@@ -53,11 +55,11 @@ impl BeforeLlmCallback for ContextOptimizer {
         }
 
         if self.enable_summarization {
-            let summarizer = Summarization{
+            let summarizer = Summarization {
                 model: self.model.clone(),
                 keep_recent: self.keep_recent,
             };
-            match summarizer.apply(context, request).await{
+            match summarizer.apply(session, request).await {
                 Ok(()) => {
                     let after = count_tokens(&self.model, request);
                     tracing::info!("ContextOptimizer: summarization brought it to {after} tokens");
@@ -69,8 +71,13 @@ impl BeforeLlmCallback for ContextOptimizer {
 }
 
 pub fn count_tokens(_model: &str, request: &LlmRequest) -> usize {
-    let bpe = tiktoken_rs::cl100k_base()
-        .expect("tiktoken should always resolve to the cl100K_base encoding");
+    let bpe = match tiktoken_rs::o200k_base() {
+        Ok(bpe) => bpe,
+        Err(err) => {
+            tracing::warn!("Failed to initialize tokenizer: {err}");
+            return 0;
+        }
+    };
 
     let mut total = 0usize;
 
@@ -82,7 +89,7 @@ pub fn count_tokens(_model: &str, request: &LlmRequest) -> usize {
         total += 4;
         total += match item {
             ContentItem::Message { content, .. } => bpe.encode_ordinary(content).len(),
-            ContentItem::ToolCall (ToolCall {
+            ContentItem::ToolCall(ToolCall {
                 name, arguments, ..
             }) => {
                 bpe.encode_ordinary(name).len() + bpe.encode_ordinary(&arguments.to_string()).len()
@@ -94,10 +101,10 @@ pub fn count_tokens(_model: &str, request: &LlmRequest) -> usize {
     total
 }
 
-fn find_safe_start(contents: &[ContentItem], mut start: usize) -> usize {
+pub(crate) fn find_safe_start(contents: &[ContentItem], mut start: usize) -> usize {
     loop {
         let call_ids: HashSet<&str> = contents[start..].iter().filter_map(|item| match item {
-            ContentItem::ToolCall (ToolCall { tool_call_id, .. }) => Some(tool_call_id.as_str()),
+            ContentItem::ToolCall(ToolCall { tool_call_id, .. }) => Some(tool_call_id.as_str()),
             _ => None,
         }).collect();
 
@@ -113,8 +120,8 @@ fn find_safe_start(contents: &[ContentItem], mut start: usize) -> usize {
         };
 
         let Some(call_idx) = contents[..start].iter().position(|item| {
-            matches!(item, 
-            ContentItem::ToolCall (ToolCall { tool_call_id, .. }) if tool_call_id == missing_call ) 
+            matches!(item,
+            ContentItem::ToolCall(ToolCall { tool_call_id, .. }) if tool_call_id == missing_call )
         }) else {
             break;
         };

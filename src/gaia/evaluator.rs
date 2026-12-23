@@ -1,6 +1,6 @@
 use crate::gaia::{
     model::{GaiaEvalResult, GaiaOutput, GaiaRow},
-    solver::{solve_problem_with_retry, solve_problem_with_tools},
+    solver::{solve_problem_with_retry, solve_problem_with_tools_with_retry},
 };
 use crate::tools::ToolBox;
 use std::sync::Arc;
@@ -92,6 +92,7 @@ pub async fn evaluate_gaia_single_with_tools(
     model: &str,
     toolbox: Arc<ToolBox>,
 ) -> GaiaEvalResult {
-    let result = solve_problem_with_tools(model, GAIA_PROMPT, &problem.question, toolbox).await;
+    let result =
+        solve_problem_with_tools_with_retry(model, GAIA_PROMPT, &problem.question, toolbox).await;
     to_eval_result(problem, model, result)
 }

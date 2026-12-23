@@ -23,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
     .with_after_tool_callback(Arc::new(SearchCompressorCallback));
 
     let result = agent
-        .run(
+        .run::<String>(
             Some("2026世界人工智能大会 WAIC 有什么亮点？"),
             &Uuid::new_v4().to_string(),
             None,

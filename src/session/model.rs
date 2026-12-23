@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::agent::Event;
+use crate::agent::{Event, PendingToolCall};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
@@ -12,6 +12,7 @@ pub struct Session {
     pub state: State,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub pending_tool_calls: Vec<PendingToolCall>,
 }
 
 pub type State = HashMap<String, Value>;
@@ -26,7 +27,16 @@ impl Session {
             state: HashMap::new(),
             created_at: now,
             updated_at: now,
+            pending_tool_calls: Vec::new(),
         }
+    }
+
+    pub fn add_event(&mut self, event: Event) {
+        self.events.push(event);
+    }
+
+    pub fn add_pending_tool_call(&mut self, pending_tool_call: PendingToolCall) {
+        self.pending_tool_calls.push(pending_tool_call);
     }
 }
 

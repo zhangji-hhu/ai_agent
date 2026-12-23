@@ -1,9 +1,10 @@
 use crate::{
     agent::{
-        ContentItem, ExecutionContext,
+        ContentItem,
         llm_request::{BeforeLlmCallback, LlmRequest},
     },
     callback::context_optimizer::{count_tokens, find_safe_start},
+    session::model::Session,
 };
 
 pub struct SlidingWindow {
@@ -14,7 +15,7 @@ pub struct SlidingWindow {
 
 #[async_trait::async_trait]
 impl BeforeLlmCallback for SlidingWindow {
-    async fn call(&self, _context: &mut ExecutionContext, request: &mut LlmRequest) {
+    async fn call(&self, _session: &mut Session, request: &mut LlmRequest) {
         let before = count_tokens(&self.model, request);
         if before < self.token_threshold {
             return;

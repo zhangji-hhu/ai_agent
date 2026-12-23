@@ -22,12 +22,12 @@ async fn main() -> anyhow::Result<()> {
     .with_max_steps(8);
 
     let result = agent
-        .run(Some("我的名字是John, 我是一个软件工程师"), "turn1", None)
+        .run::<String>(Some("我的名字是John, 我是一个软件工程师"), "turn1", None)
         .await?;
     println!("Result1: {}\n", result.output.unwrap());
 
     let result = agent
-        .run(Some("我是谁？我的工作是什么？"), "turn1", None)
+        .run::<String>(Some("我是谁？我的工作是什么？"), "turn1", None)
         .await?;
     println!("Result2 : {}\n", result.output.unwrap());
 

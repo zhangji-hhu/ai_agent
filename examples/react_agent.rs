@@ -45,7 +45,7 @@ async fn main() -> anyhow::Result<()> {
 
     println!("\n=== Agent::run 测试 ===");
     let result = agent
-        .run(
+        .run::<String>(
             Some(
                 r#"我想买一台 Mac Mini M4。
 

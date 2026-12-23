@@ -1,11 +1,9 @@
-use serde_json::Value;
+use async_openai::types::chat::ChatCompletionMessageToolCall;
 
 use crate::{
-    agent::{
-        ContentItem, ExecutionContext, ToolResultStatus, callback::AfterToolCallback,
-        event::ToolCall,
-    },
+    agent::{ExecutionContext, callback::AfterToolCallback},
     knowledge::{chunk::fixed_length_chunking, search::vector_search},
+    tools::web_search::execute::WebSearchArgs,
 };
 
 const COMPRESS_THRESHOLD: usize = 2000;
@@ -19,34 +17,31 @@ pub struct SearchCompressorCallback;
 impl AfterToolCallback for SearchCompressorCallback {
     async fn call(
         &self,
-        context: &ExecutionContext,
-        tool_call_id: &str,
-        tool_name: &str,
-        status: ToolResultStatus,
-        content: &str,
-    ) -> Option<(ToolResultStatus, String)> {
-        if tool_name != "web_search" || status != ToolResultStatus::Success {
+        _context: &ExecutionContext,
+        tool_call: &ChatCompletionMessageToolCall,
+        tool_result: &str,
+    ) -> Option<String> {
+        if tool_call.function.name != "web_search" {
             return None;
         }
-        if content.len() < COMPRESS_THRESHOLD {
+        if tool_result.len() < COMPRESS_THRESHOLD {
             return None;
         }
 
-        let query = extract_query(context, tool_call_id)?;
+        let args: WebSearchArgs = serde_json::from_str(&tool_call.function.arguments).ok()?;
 
-        let chunks = fixed_length_chunking(content, CHUNK_SIZE, CHUNK_OVERLAP);
-
+        let chunks = fixed_length_chunking(tool_result, CHUNK_SIZE, CHUNK_OVERLAP);
         if chunks.is_empty() {
             return None;
         }
 
         tracing::info!(
             "🔍 Compressing web_search result: {} chars → chunking into {} pieces...",
-            content.len(),
+            tool_result.len(),
             chunks.len(),
         );
 
-        match vector_search(&query, &chunks, TOP_K).await {
+        match vector_search(&args.query, &chunks, TOP_K).await {
             Ok(hits) => {
                 let compressed = hits
                     .into_iter()
@@ -55,12 +50,12 @@ impl AfterToolCallback for SearchCompressorCallback {
                     .join("\n\n");
                 tracing::info!(
                     "✅ Compression complete: {} chars → {} chars (top {} of {} chunks)",
-                    content.len(),
+                    tool_result.len(),
                     compressed.len(),
                     TOP_K,
                     chunks.len(),
                 );
-                Some((status, compressed))
+                Some(compressed)
             }
             Err(err) => {
                 tracing::warn!("Search compression skipped: {err}");
@@ -68,22 +63,4 @@ impl AfterToolCallback for SearchCompressorCallback {
             }
         }
     }
-}
-
-fn extract_query(context: &ExecutionContext, tool_call_id: &str) -> Option<String> {
-    context
-        .events()
-        .iter()
-        .flat_map(|event| &event.content)
-        .find_map(|item| match item {
-            ContentItem::ToolCall(ToolCall {
-                tool_call_id: id,
-                name,
-                arguments,
-            }) if id == tool_call_id && name == "web_search" => arguments
-                .get("query")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            _ => None,
-        })
 }
