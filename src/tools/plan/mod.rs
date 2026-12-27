@@ -20,12 +20,14 @@ impl Tool for CreateTasksTool {
         r"Create or update a task plan.
 
     WHEN TO USE:
+    - Any task expected to require two or more steps or two or more tool calls
+    - Simple multi-step tasks, such as computing one result and then using it in the next step
     - Complex queries requiring multiple steps of research
     - Questions that need to combine information from different sources
 
     WHEN NOT TO USE:
-    - Simple questions answerable with a single search
-    - Tasks with obvious, straightforward procedures
+    - Questions answerable without any tool
+    - Questions solvable with a single tool call
 
     HOW TO USE:
     - Regenerate the entire task list with updated statuses

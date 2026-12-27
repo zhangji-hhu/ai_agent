@@ -18,7 +18,8 @@ use crate::memory::manager::TaskMemoryManager;
 use crate::tools::{
     calculator::CalculatorTool, file_delete::DeleteFileTool, file_list::ListFileTool,
     file_read::ReadFileTool, file_unzip::UnzipFileTool, mcp::McpTool, mcp::client::McpClient,
-    read_image::ReadImageTool, web_search::WebSearchTool,
+    plan::CreateTasksTool, read_image::ReadImageTool, reflect::ReflectionTool,
+    web_search::WebSearchTool,
 };
 use async_openai::types::chat::{ChatCompletionTool, ChatCompletionTools, FunctionObjectArgs};
 use serde_json::Value;
@@ -67,7 +68,12 @@ pub trait Tool: Send + Sync {
 pub type ToolBox = HashMap<String, Box<dyn Tool>>;
 
 pub async fn build_toolbox() -> anyhow::Result<ToolBox> {
-    let mut tools: Vec<Box<dyn Tool>> = vec![Box::new(CalculatorTool), Box::new(WebSearchTool)];
+    let mut tools: Vec<Box<dyn Tool>> = vec![
+        Box::new(CalculatorTool),
+        Box::new(WebSearchTool),
+        Box::new(CreateTasksTool),
+        Box::new(ReflectionTool),
+    ];
 
     let mcp_client = Arc::new(McpClient::connect().await?);
     for tool in mcp_client.list_tools().await? {
@@ -82,7 +88,12 @@ pub async fn build_toolbox() -> anyhow::Result<ToolBox> {
 /// Agent::with_before_llm_callback，不经过这里，两者共享同一份
 /// Arc<TaskMemoryManager>。
 pub async fn build_gaia_toolbox(memory_manager: Arc<TaskMemoryManager>) -> anyhow::Result<ToolBox> {
-    let mut tools: Vec<Box<dyn Tool>> = vec![Box::new(CalculatorTool), Box::new(WebSearchTool)];
+    let mut tools: Vec<Box<dyn Tool>> = vec![
+        Box::new(CalculatorTool),
+        Box::new(WebSearchTool),
+        Box::new(CreateTasksTool),
+        Box::new(ReflectionTool),
+    ];
 
     let mcp_client = Arc::new(McpClient::connect().await?);
     for tool in mcp_client.list_tools().await? {

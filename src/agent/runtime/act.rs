@@ -17,49 +17,65 @@ impl Agent {
         tool_calls: &[ChatCompletionMessageToolCalls],
         context: &mut ExecutionContext,
     ) -> anyhow::Result<()> {
+        let mut assistant_items = Vec::new();
+        let mut custom_error_items = Vec::new();
+        let mut calls_to_execute = Vec::new();
+
         for tool_call in tool_calls {
             match tool_call {
                 ChatCompletionMessageToolCalls::Function(tool_call) => {
+                    let arguments = serde_json::from_str(&tool_call.function.arguments)
+                        .unwrap_or(serde_json::Value::Null);
+                    let recorded_call = ToolCall {
+                        tool_call_id: tool_call.id.clone(),
+                        name: tool_call.function.name.clone(),
+                        arguments: arguments.clone(),
+                    };
+                    assistant_items.push(ContentItem::ToolCall(recorded_call.clone()));
+
                     if let Some(tool) = self.toolbox.get(&tool_call.function.name)
                         && tool.requires_confirmation()
                     {
-                        let arguments = serde_json::from_str(&tool_call.function.arguments)
-                            .unwrap_or(serde_json::Value::Null);
-                        context.add_event(Event::new(
-                            context.execution_id.clone(),
-                            "assistant",
-                            vec![ContentItem::ToolCall(ToolCall {
-                                tool_call_id: tool_call.id.clone(),
-                                name: tool_call.function.name.clone(),
-                                arguments: arguments.clone(),
-                            })],
-                        ));
                         context.session.add_pending_tool_call(PendingToolCall {
                             confirmation_message: tool.get_confirmation_message(&arguments),
-                            tool_call: ToolCall {
-                                tool_call_id: tool_call.id.clone(),
-                                name: tool_call.function.name.clone(),
-                                arguments,
-                            },
+                            tool_call: recorded_call,
                         });
                         continue;
                     }
-                    self.act(tool_call, context).await?;
+                    calls_to_execute.push(tool_call);
                 }
                 ChatCompletionMessageToolCalls::Custom(custom_tool_call) => {
                     tracing::info!("Custom tool call not implemented");
-                    context.add_event(Event::new(
-                        context.execution_id.clone(),
-                        "agent",
-                        vec![ContentItem::ToolResult {
-                            tool_call_id: custom_tool_call.id.clone(),
-                            name: custom_tool_call.custom_tool.name.clone(),
-                            status: ToolResultStatus::Error,
-                            content: "Custom tool call not implemented".to_owned(),
-                        }],
-                    ));
+                    custom_error_items.push(ContentItem::ToolResult {
+                        tool_call_id: custom_tool_call.id.clone(),
+                        name: custom_tool_call.custom_tool.name.clone(),
+                        status: ToolResultStatus::Error,
+                        content: "Custom tool call not implemented".to_owned(),
+                    });
                 }
             }
+        }
+
+        // 先记录本轮所有 assistant tool_calls，再执行并记录 tool 结果，
+        // 保证消息顺序是 assistant(tool_calls) 后跟全部 tool 消息。
+        if !assistant_items.is_empty() {
+            context.add_event(Event::new(
+                context.execution_id.clone(),
+                "assistant",
+                assistant_items,
+            ));
+        }
+
+        for tool_call in calls_to_execute {
+            self.act(tool_call, context).await?;
+        }
+
+        if !custom_error_items.is_empty() {
+            context.add_event(Event::new(
+                context.execution_id.clone(),
+                "agent",
+                custom_error_items,
+            ));
         }
 
         Ok(())
@@ -73,17 +89,6 @@ impl Agent {
         let tool_call_id = tool_call.id.clone();
         let tool_name = tool_call.function.name.clone();
         let args_json = tool_call.function.arguments.clone();
-
-        context.add_event(Event::new(
-            context.execution_id.clone(),
-            "assistant",
-            vec![ContentItem::ToolCall(ToolCall {
-                tool_call_id: tool_call_id.clone(),
-                name: tool_name.clone(),
-                arguments: serde_json::from_str(&args_json)
-                    .unwrap_or(serde_json::Value::Null),
-            })],
-        ));
 
         tracing::info!("Tool call request ({tool_call_id}): {tool_name} with args: {args_json}");
 

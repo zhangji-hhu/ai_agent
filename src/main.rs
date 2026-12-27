@@ -32,8 +32,8 @@ const HELP: &str = r#"命令：
   /session    显示当前会话 ID
   /quit       退出
 
-直接输入问题即可。助手可以搜索网页、计算、管理费用、探索文件，
-并在执行删除文件前请求确认。每次任务完成后，助手会把本次解题经验
+直接输入问题即可。助手可以搜索网页、计算、管理费用、拆解任务计划并反思执行进度，
+探索文件，并在执行删除文件前请求确认。每次任务完成后，助手会把本次解题经验
 存入长期记忆（task_memories.db，可用 TASK_MEMORY_DB 指定路径），
 下次遇到类似问题时自动参考。"#;
 
@@ -77,6 +77,12 @@ async fn main() -> anyhow::Result<()> {
 当前本地时间：{now}
 请将“今天、昨天、明天、本周、本月”等相对时间解释为相对于这个时间。
 
+工具执行流程（必须遵守）：
+- 只要任务需要两步及以上，或预计需要调用 2 次及以上工具（即使每一步都很简单，例如“先查询数据再计算”“先算第一步再拿结果算第二步”“先查资料再总结”），第一个工具调用必须是 create_tasks，先拆分出分步计划并把当前步骤标记为 in_progress；不要因为任务简单就直接跳过规划。
+- 只有不需要工具、或只调用一次工具就能完成的问题，才可以省略 create_tasks。
+- 每完成计划中的一步或任务状态变化后，必须重新调用 create_tasks 提交完整任务列表（已完成 completed、当前 in_progress、后续 pending）。
+- 准备给出最终回答前必须调用 reflection 做一次自检，总结已获得的关键信息和结论；执行中遇到工具失败、信息冲突或需要调整计划时也要调用 reflection，若需调整计划则把 need_replan 设为 true，随后用 create_tasks 更新计划。
+
 工具原则：
 1. 可以直接回答的问题直接回答；需要最新信息时使用 web_search。
 2. 需要精确计算时使用 calculator，不要心算猜测。
@@ -91,7 +97,7 @@ async fn main() -> anyhow::Result<()> {
     // 每轮 LLM 调用前，MemoryInjectionCallback 会先检索并注入相关长期记忆；
     // ContextOptimizer 再根据 token 预算做压缩/摘要。
     let mut agent = Agent::new(DEEPSEEK_V4_PRO, Some(instructions), toolbox)
-        .with_max_steps(12)
+        .with_max_steps(20)
         .with_after_tool_callback(Arc::new(SearchCompressorCallback))
         .with_before_llm_callback(Arc::new(
             MemoryInjectionCallback::new(memory_manager.clone()).with_top_k(MEMORY_TOP_K),

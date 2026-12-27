@@ -2,13 +2,14 @@ use async_openai::{
     config::OpenAIConfig,
     types::chat::{
         ChatCompletionToolChoiceOption, CreateChatCompletionRequestArgs,
-        CreateChatCompletionResponse, ToolChoiceOptions,
+        CreateChatCompletionResponse, ReasoningEffort, ToolChoiceOptions,
     },
 };
 use backon::{ExponentialBuilder, Retryable};
 
-use crate::{
-    agent::{llm_request::{LlmRequest, ToolChoice}, model::Agent},
+use crate::agent::{
+    llm_request::{LlmRequest, ToolChoice},
+    model::Agent,
 };
 
 impl Agent {
@@ -25,6 +26,9 @@ impl Agent {
         let request = CreateChatCompletionRequestArgs::default()
             .model(self.model.clone())
             .max_tokens(2048u32)
+            // DeepSeek 默认开启思考模式；带 tools 时必须回传 reasoning_content，
+            // 而 async-openai 不支持该字段。用 reasoning_effort=none 关闭思考模式。
+            .reasoning_effort(ReasoningEffort::None)
             .tools(self.tool_definitions())
             .tool_choice(tool_choice)
             .messages(messages)
