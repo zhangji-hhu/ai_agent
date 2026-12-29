@@ -7,5 +7,7 @@ pub mod llm;
 pub mod memory;
 pub mod model;
 pub mod plan;
+pub mod sandbox;
 pub mod session;
+pub mod skill;
 pub mod tools;

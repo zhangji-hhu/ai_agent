@@ -14,7 +14,7 @@ use ai_agent::{
     },
     constant::{DEEPSEEK_V4_PRO, QIANWEN_EMBEDDING},
     memory::manager::TaskMemoryManager,
-    tools::{RecallMemoryTool, build_file_explorer_toolbox, build_toolbox},
+    tools::{RecallMemoryTool, build_file_explorer_toolbox, build_toolbox, code::register_code_tools},
 };
 use chrono::Local;
 use uuid::Uuid;
@@ -35,7 +35,10 @@ const HELP: &str = r#"命令：
 直接输入问题即可。助手可以搜索网页、计算、管理费用、拆解任务计划并反思执行进度，
 探索文件，并在执行删除文件前请求确认。每次任务完成后，助手会把本次解题经验
 存入长期记忆（task_memories.db，可用 TASK_MEMORY_DB 指定路径），
-下次遇到类似问题时自动参考。"#;
+下次遇到类似问题时自动参考。
+
+若在 .env 中设置 CODE_EXECUTION=podman，还可以在 Podman 沙箱中执行 Python / bash、
+上传 UPLOAD_ROOT 下的文件，并挂载 SKILLS_DIR 中的技能。"#;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -68,10 +71,13 @@ async fn main() -> anyhow::Result<()> {
         "recall_memory".to_string(),
         Box::new(RecallMemoryTool::new(memory_manager.clone())),
     );
+    // CODE_EXECUTION=podman 时启动沙箱并注册 execute_python / bash_tool 等工具，
+    // 同时返回沙箱 host 工具与 SKILLS_DIR 技能的提示词。
+    let sandbox_prompt = register_code_tools(&mut toolbox).await?;
     let toolbox = Arc::new(toolbox);
 
     let now = Local::now().format("%Y-%m-%d %H:%M:%S");
-    let instructions = format!(
+    let mut instructions = format!(
         r#"你是一位可靠、简洁、会主动使用工具的终端 AI 助手。
 
 当前本地时间：{now}
@@ -93,6 +99,10 @@ async fn main() -> anyhow::Result<()> {
 7. 系统会自动提供与当前问题相关的历史经验；需要主动查找过往解题记录时，可调用 recall_memory。
 8. 如果用户指出之前的回答有误，请承认并修正，不要坚持错误结论。"#
     );
+    if !sandbox_prompt.is_empty() {
+        instructions.push_str("\n\n");
+        instructions.push_str(&sandbox_prompt);
+    }
 
     // 每轮 LLM 调用前，MemoryInjectionCallback 会先检索并注入相关长期记忆；
     // ContextOptimizer 再根据 token 预算做压缩/摘要。

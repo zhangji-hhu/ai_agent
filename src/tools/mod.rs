@@ -1,4 +1,5 @@
 pub mod calculator;
+pub mod code;
 pub mod file_delete;
 pub mod file_list;
 pub mod file_read;
